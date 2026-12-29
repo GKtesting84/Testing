@@ -2,8 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Hive — Online & Local Multiplayer</title>
+  <meta name="description" content="Play Hive online with a friend using a room code, or locally pass-and-play." />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="theme-color" content="#f3f1ec" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Hive" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Firebase Compat SDKs for easy single-file Firestore sync -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -840,6 +849,14 @@
     const params = new URLSearchParams(location.search);
     if (params.get('room')) document.getElementById('join-code').value = params.get('room').toUpperCase();
     render();
+  </script>
+  <script>
+    // Register the service worker so Hive can be installed as an app.
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker registration failed:', e));
+      });
+    }
   </script>
 </body>
 </html>
