@@ -173,8 +173,8 @@
     <main id="board-wrap" class="order-2 flex-1 min-h-0 min-w-0 relative overflow-hidden board-container bg-[#f3f1ec]">
       <svg id="board-svg" class="w-full h-full">
         <g id="board-transform">
-          <g id="layer-highlights"></g>
           <g id="layer-tiles"></g>
+          <g id="layer-highlights"></g>
         </g>
       </svg>
 
@@ -390,6 +390,7 @@
         turnNumber: { W: 1, B: 1 },
         queenPlaced: { W: false, B: false },
         stunnedId: null, // Pillbug freeze tracking
+        stunnedAtHistory: null, // history length at which the freeze applies
         history: [],
         winner: null,
         exps
@@ -554,12 +555,51 @@
       return res;
     }
 
+    // A piece moved by a Pillbug cannot move on its owner's next turn.
+    // stunnedAtHistory is the history length just before that turn.
+    function isStunned(st, p) {
+      return !!p && p.id === st.stunnedId
+        && (st.stunnedAtHistory == null || st.stunnedAtHistory === st.history.length);
+    }
+
+    // Pillbug special: instead of moving, a Pillbug may pick up an
+    // adjacent piece (either colour) and put it down on another empty
+    // hex beside the Pillbug. Selecting that adjacent piece offers
+    // these destinations (kind 'throw'). A Mosquito beside a Pillbug
+    // copies the ability.
+    function getPillbugThrowTargets(st, q, r, player) {
+      const k = keyOf(q, r);
+      const stack = st.board[k];
+      if (!stack || stack.length !== 1) return [];
+      const piece = stack[0];
+      if (isStunned(st, piece)) return [];
+      if (!isHiveConnected(st.board, k, true)) return [];
+      const targets = new Map();
+      for (const [pq, pr] of getNeighbors(q, r)) {
+        const pStack = st.board[keyOf(pq, pr)];
+        if (!pStack || pStack.length !== 1) continue;
+        const pill = pStack[0];
+        if (pill.owner !== player) continue;
+        const actsAsPillbug = pill.type === 'P' || (pill.type === 'M'
+          && getNeighbors(pq, pr).some(([aq, ar]) => {
+            const tp = topPiece(st.board, aq, ar);
+            return tp && tp.type === 'P';
+          }));
+        if (!actsAsPillbug) continue;
+        for (const [tq, tr] of getNeighbors(pq, pr)) {
+          if ((tq === q && tr === r) || isOccupied(st.board, tq, tr)) continue;
+          targets.set(keyOf(tq, tr), { q: tq, r: tr, kind: 'throw' });
+        }
+      }
+      return Array.from(targets.values());
+    }
+
     function getValidMovesForType(st, q, r, typeOverride = null) {
       const k = keyOf(q, r);
       const stack = st.board[k];
       if (!stack || stack.length === 0) return [];
       const p = stack[stack.length - 1];
-      if (p.id === st.stunnedId) return [];
+      if (isStunned(st, p)) return [];
       const type = typeOverride || p.type;
       const isElevated = stack.length > 1;
       const nb = cloneBoardWithoutTop(st.board, q, r);
@@ -685,13 +725,19 @@
       if (!st.queenPlaced[player]) return false;
       for (const k in st.board) {
         const tp = topPiece(st.board, ...parseKey(k));
-        if (tp && tp.owner === player && getValidMovesForType(st, ...parseKey(k)).length > 0) return true;
+        if (!tp) continue;
+        if (tp.owner === player && getValidMovesForType(st, ...parseKey(k)).length > 0) return true;
+        if (getPillbugThrowTargets(st, ...parseKey(k), player).length > 0) return true;
       }
       return false;
     }
 
     function advanceTurn(st, note) {
       st.history.push(note);
+      if (st.stunnedAtHistory != null && st.history.length > st.stunnedAtHistory) {
+        st.stunnedId = null;
+        st.stunnedAtHistory = null;
+      }
       st.turnNumber[st.turn]++;
       st.turn = st.turn === 'W' ? 'B' : 'W';
       st.winner = checkWin(st);
@@ -823,7 +869,12 @@
       document.getElementById('turn-counter').textContent = `Turn ${state.turnNumber[state.turn]}`;
 
       const mustQ = !state.winner && state.turnNumber[state.turn] === 4 && !state.queenPlaced[state.turn];
-      statusMsg.textContent = mustQ ? 'Must place Queen Bee!' : (mode === 'online' && myRole !== state.turn ? 'Waiting for opponent…' : '');
+      const selTop = selectedHex ? topPiece(state.board, ...parseKey(selectedHex)) : null;
+      statusMsg.textContent = mustQ ? 'Must place Queen Bee!'
+        : (mode === 'online' && myRole !== state.turn) ? 'Waiting for opponent…'
+        : validTargets.some(t => t.kind === 'throw') ? 'Blue hexes: Pillbug can move this piece there'
+        : (selTop && selTop.type === 'P' && selTop.owner === state.turn) ? 'Pillbug: tap an adjacent piece to throw it'
+        : '';
 
       // Pass button
       const showPass = canInteract() && !playerHasAnyMove(state, state.turn);
@@ -842,12 +893,27 @@
       // Valid targets
       for (const t of validTargets) {
         const [x, y] = hexToPixel(t.q, t.r);
+        const occupied = isOccupied(state.board, t.q, t.r);
         const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-        poly.setAttribute('points', hexPoints(x, y, HEX_SIZE - 4));
-        poly.setAttribute('fill', t.kind === 'place' ? 'rgba(245, 158, 11, 0.22)' : 'rgba(16, 185, 129, 0.26)');
-        poly.setAttribute('stroke', t.kind === 'place' ? '#d97706' : '#059669');
-        poly.setAttribute('stroke-width', '2.5');
-        poly.setAttribute('stroke-dasharray', '5,3');
+        // Highlights render above the tiles so climb targets on top of
+        // other pieces (Beetle/Mosquito) are visible: those get an
+        // inset dotted ring so the bug underneath still shows.
+        poly.setAttribute('points', hexPoints(x, y, occupied ? HEX_SIZE - 8 : HEX_SIZE - 4));
+        poly.setAttribute('fill',
+          t.kind === 'place' ? 'rgba(245, 158, 11, 0.22)' :
+          t.kind === 'throw' ? 'rgba(6, 182, 212, 0.22)' :
+          occupied ? 'rgba(16, 185, 129, 0.16)' : 'rgba(16, 185, 129, 0.26)');
+        poly.setAttribute('stroke',
+          t.kind === 'place' ? '#d97706' :
+          t.kind === 'throw' ? '#0891b2' : '#059669');
+        if (occupied) {
+          poly.setAttribute('stroke-width', '4');
+          poly.setAttribute('stroke-dasharray', '0.1,7');
+          poly.setAttribute('stroke-linecap', 'round');
+        } else {
+          poly.setAttribute('stroke-width', '2.5');
+          poly.setAttribute('stroke-dasharray', '5,3');
+        }
         poly.style.cursor = 'pointer';
         poly.addEventListener('click', (e) => { e.stopPropagation(); onTargetClick(t); });
         hlLayer.appendChild(poly);
@@ -983,7 +1049,11 @@
 
       if (!canInteract()) return;
       const top = stack[stack.length - 1];
-      if (top.owner !== state.turn || !state.queenPlaced[state.turn]) return;
+      if (!state.queenPlaced[state.turn]) return;
+      // Own pieces move normally; a piece of either colour beside your
+      // Pillbug can be picked up and thrown by the Pillbug.
+      const throwTargets = getPillbugThrowTargets(state, q, r, state.turn);
+      if (top.owner !== state.turn && throwTargets.length === 0) return;
 
       selectedHandType = null;
       if (selectedHex === k) {
@@ -991,7 +1061,9 @@
         validTargets = [];
       } else {
         selectedHex = k;
-        validTargets = getValidMovesForType(state, q, r);
+        const normal = top.owner === state.turn ? getValidMovesForType(state, q, r) : [];
+        const seen = new Set(normal.map(t => keyOf(t.q, t.r)));
+        validTargets = normal.concat(throwTargets.filter(t => !seen.has(keyOf(t.q, t.r))));
       }
       render();
     }
@@ -1005,15 +1077,20 @@
         state.board[tk].push({ id, owner: state.turn, type: selectedHandType });
         state.hands[state.turn][selectedHandType]--;
         if (selectedHandType === 'Q') state.queenPlaced[state.turn] = true;
-        state.stunnedId = null;
         advanceTurn(state, `${state.turn}: Place ${BUG_META[selectedHandType].name} at (${t.q},${t.r})`);
-      } else if (t.kind === 'move' && selectedHex) {
+      } else if ((t.kind === 'move' || t.kind === 'throw') && selectedHex) {
         const piece = state.board[selectedHex].pop();
         if (state.board[selectedHex].length === 0) delete state.board[selectedHex];
         if (!state.board[tk]) state.board[tk] = [];
         state.board[tk].push(piece);
-        state.stunnedId = null;
-        advanceTurn(state, `${state.turn}: Move ${BUG_META[piece.type].name} → (${t.q},${t.r})`);
+        if (t.kind === 'throw') {
+          // The thrown piece cannot move on its owner's next turn.
+          state.stunnedId = piece.id;
+          state.stunnedAtHistory = state.history.length + 1 + (piece.owner === state.turn ? 1 : 0);
+          advanceTurn(state, `${state.turn}: Pillbug moved ${piece.owner === 'W' ? 'White' : 'Black'} ${BUG_META[piece.type].name} → (${t.q},${t.r})`);
+        } else {
+          advanceTurn(state, `${state.turn}: Move ${BUG_META[piece.type].name} → (${t.q},${t.r})`);
+        }
       }
     }
 
