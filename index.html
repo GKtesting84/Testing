@@ -70,15 +70,15 @@
         <div class="flex items-center justify-between gap-2 text-sm">
           <label class="flex items-center gap-2 cursor-pointer">
             <input id="exp-mosquito" type="checkbox" checked class="rounded accent-[#22252a]" />
-            <span>Mosquito</span>
+            <span data-bug-icon="M" class="inline-flex w-6 h-6"></span><span>Mosquito</span>
           </label>
           <label class="flex items-center gap-2 cursor-pointer">
             <input id="exp-ladybug" type="checkbox" checked class="rounded accent-[#22252a]" />
-            <span>Ladybug</span>
+            <span data-bug-icon="L" class="inline-flex w-6 h-6"></span><span>Ladybug</span>
           </label>
           <label class="flex items-center gap-2 cursor-pointer">
             <input id="exp-pillbug" type="checkbox" checked class="rounded accent-[#22252a]" />
-            <span>Pillbug</span>
+            <span data-bug-icon="P" class="inline-flex w-6 h-6"></span><span>Pillbug</span>
           </label>
         </div>
       </div>
@@ -278,6 +278,93 @@
       L: { name: 'Ladybug', short: 'L', color: '#ef4444', count: 1 },
       P: { name: 'Pillbug', short: 'P', color: '#06b6d4', count: 1 }
     };
+
+    // Hand-drawn bug designs (SVG shapes in a -22..22 box), used on the
+    // board tiles and in the hand buttons instead of a plain letter.
+    // `ink` is the outline/leg colour, chosen to contrast with the tile.
+    function bugDesign(type, color, ink) {
+      const line = `stroke="${ink}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"`;
+      const body = `fill="${color}" ${line}`;
+      const none = `fill="none" ${line}`;
+      const dark = `fill="${ink}"`;
+      const white = `fill="#ffffff"`;
+      const wing = `fill="#ffffff" fill-opacity="0.85" ${line}`;
+      switch (type) {
+        case 'Q': // Queen bee with a crown
+          return `
+            <ellipse cx="-12" cy="-3" rx="7.5" ry="4" transform="rotate(-32 -12 -3)" ${wing}/>
+            <ellipse cx="12" cy="-3" rx="7.5" ry="4" transform="rotate(32 12 -3)" ${wing}/>
+            <ellipse cx="0" cy="6" rx="10" ry="12.5" ${body}/>
+            <path d="M-9.5 2 H9.5 M-10 9 H10" fill="none" stroke="${ink}" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="-3.5" cy="-4" r="1.6" ${dark}/><circle cx="3.5" cy="-4" r="1.6" ${dark}/>
+            <polygon points="-11,-10 -8,-19 -3,-13 0,-20 3,-13 8,-19 11,-10" fill="#fbbf24" ${line}/>`;
+        case 'A': // Ant: three segments, six legs, antennae
+          return `
+            <path d="M-2 3 L-9 12 M1 4 L0 14 M4 3 L10 12 M-3 -3 L-11 -9 M3 -4 L7 -13" ${none}/>
+            <ellipse cx="-11" cy="3" rx="8.5" ry="6" transform="rotate(-18 -11 3)" ${body}/>
+            <circle cx="0" cy="0" r="5" ${body}/>
+            <circle cx="10" cy="-4" r="6" ${body}/>
+            <path d="M13 -9 Q17 -15 20 -14 M10 -10 Q11 -17 15 -19" ${none}/>
+            <circle cx="12" cy="-5" r="1.5" ${white}/>`;
+        case 'B': // Beetle: split shell, spots, six legs
+          return `
+            <path d="M-9 -6 L-17 -11 M-11 2 L-19 1 M-9 10 L-16 16 M9 -6 L17 -11 M11 2 L19 1 M9 10 L16 16" ${none}/>
+            <circle cx="0" cy="-13" r="6" ${body}/>
+            <path d="M-3 -18 Q-7 -21 -10 -20 M3 -18 Q7 -21 10 -20" ${none}/>
+            <ellipse cx="0" cy="3" rx="11.5" ry="14" ${body}/>
+            <path d="M0 -10 V17" ${none}/>
+            <path d="M-11 -2 Q-6 2 -6 12 M11 -2 Q6 2 6 12" fill="none" stroke="${ink}" stroke-width="1.4" stroke-linecap="round"/>
+            <circle cx="-5.5" cy="5" r="1.8" ${dark}/><circle cx="5.5" cy="5" r="1.8" ${dark}/>
+            <circle cx="-4" cy="12" r="1.4" ${dark}/><circle cx="4" cy="12" r="1.4" ${dark}/>`;
+        case 'G': // Grasshopper: long body, big folded hind leg
+          return `
+            <path d="M-3 5 L-16 -9 L-11 12 L-17 15" fill="none" stroke="${ink}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M4 4 L2 14 M9 2 L11 13" ${none}/>
+            <ellipse cx="1" cy="-3" rx="15.5" ry="6" transform="rotate(-24 1 -3)" ${body}/>
+            <path d="M-12 3 Q2 -6 13 -10" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round"/>
+            <circle cx="14" cy="-9" r="5.5" ${body}/>
+            <path d="M16 -14 Q19 -20 21 -20 M13 -14 Q13 -20 16 -21" ${none}/>
+            <circle cx="15.5" cy="-10" r="1.5" ${dark}/>`;
+        case 'S': // Spider: eight legs, round abdomen
+          return `
+            <path d="M-5 -7 Q-15 -15 -19 -9 M-7 -2 Q-17 -6 -20 1 M-7 4 Q-17 6 -19 13 M-5 9 Q-13 15 -12 20
+                     M5 -7 Q15 -15 19 -9 M7 -2 Q17 -6 20 1 M7 4 Q17 6 19 13 M5 9 Q13 15 12 20" ${none}/>
+            <circle cx="0" cy="7" r="10.5" ${body}/>
+            <circle cx="0" cy="-6" r="6" ${body}/>
+            <path d="M0 1 V13 M-4.5 5 H4.5" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="-2.2" cy="-7" r="1.3" ${white}/><circle cx="2.2" cy="-7" r="1.3" ${white}/>`;
+        case 'M': // Mosquito: wings, proboscis, dangly legs
+          return `
+            <ellipse cx="-11" cy="-9" rx="9" ry="3.6" transform="rotate(-38 -11 -9)" ${wing}/>
+            <ellipse cx="11" cy="-9" rx="9" ry="3.6" transform="rotate(38 11 -9)" ${wing}/>
+            <path d="M-3 2 L-13 8 L-16 17 M-2 7 L-9 15 L-8 20 M3 2 L13 8 L16 17 M2 7 L9 15 L8 20" fill="none" stroke="${ink}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <ellipse cx="0" cy="4" rx="4.6" ry="12.5" ${body}/>
+            <path d="M-4.2 0 H4.2 M-4.4 6 H4.4 M-3.6 12 H3.6" fill="none" stroke="${ink}" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="1" cy="-10" r="4.2" ${body}/>
+            <path d="M4 -13 L13 -19" fill="none" stroke="${ink}" stroke-width="2.2" stroke-linecap="round"/>
+            <circle cx="2" cy="-11" r="1.2" ${white}/>`;
+        case 'L': // Ladybug: spotted shell, dark head
+          return `
+            <path d="M-11 -4 L-17 -8 M-13 4 L-19 4 M-10 11 L-15 16 M11 -4 L17 -8 M13 4 L19 4 M10 11 L15 16" ${none}/>
+            <circle cx="0" cy="4" r="13" ${body}/>
+            <path d="M0 -8 V17" ${none}/>
+            <circle cx="-6" cy="1" r="2.4" ${dark}/><circle cx="6" cy="1" r="2.4" ${dark}/>
+            <circle cx="-7.5" cy="9" r="2" ${dark}/><circle cx="7.5" cy="9" r="2" ${dark}/>
+            <circle cx="-3.5" cy="13.5" r="1.6" ${dark}/><circle cx="3.5" cy="13.5" r="1.6" ${dark}/>
+            <path d="M-8 -6 A13 13 0 0 1 8 -6 Z" ${dark}/>
+            <circle cx="-3" cy="-6.5" r="1.4" ${white}/><circle cx="3" cy="-6.5" r="1.4" ${white}/>`;
+        case 'P': // Pillbug: segmented armadillo shell
+          return `
+            <path d="M-11 11 L-14 16 M-4 13 L-5 18 M4 13 L5 18 M11 11 L14 16" ${none}/>
+            <ellipse cx="0" cy="2" rx="15.5" ry="11.5" ${body}/>
+            <path d="M-10 -7.5 Q-13 2 -10 11.5 M-5 -9.8 Q-7.5 2 -5 13.8 M0 -9.5 V13.5 M5 -9.8 Q7.5 2 5 13.8 M10 -7.5 Q13 2 10 11.5"
+                  fill="none" stroke="${ink}" stroke-width="1.7" stroke-linecap="round"/>
+            <path d="M13 -5 Q18 -10 20 -9 M11 -8 Q14 -14 17 -14" ${none}/>
+            <circle cx="12.5" cy="-2" r="1.6" ${dark}/>`;
+        default:
+          return `<circle cx="0" cy="0" r="12" ${body}/>`;
+      }
+    }
 
     function createInitialState(exps = { M: true, L: true, P: true }) {
       const makeHand = () => {
@@ -689,27 +776,22 @@
         poly.setAttribute('stroke-width', isSelected ? '3.5' : '2');
         g.appendChild(poly);
 
-        // Bug badge circle
-        const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-        c.setAttribute('cx', x); c.setAttribute('cy', y - 2); c.setAttribute('r', 14);
-        c.setAttribute('fill', meta.color);
-        g.appendChild(c);
-
-        const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-        txt.setAttribute('x', x); txt.setAttribute('y', y + 3);
-        txt.setAttribute('text-anchor', 'middle');
-        txt.setAttribute('fill', '#ffffff');
-        txt.setAttribute('font-size', '14');
-        txt.setAttribute('font-weight', '700');
-        txt.textContent = meta.short;
-        g.appendChild(txt);
+        // Bug design (ink contrasts with the tile colour)
+        const icon = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        icon.setAttribute('transform', `translate(${x},${y - 2}) scale(1.08)`);
+        icon.innerHTML = bugDesign(p.type, meta.color, p.owner === 'W' ? '#22252a' : '#f3f1ec');
+        g.appendChild(icon);
 
         // Stack height badge
         if (stack.length > 1) {
+          const stBg = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          stBg.setAttribute('cx', x); stBg.setAttribute('cy', y + 20); stBg.setAttribute('r', 8);
+          stBg.setAttribute('fill', p.owner === 'W' ? '#22252a' : '#f3f1ec');
+          g.appendChild(stBg);
           const stTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-          stTxt.setAttribute('x', x); stTxt.setAttribute('y', y + 23);
+          stTxt.setAttribute('x', x); stTxt.setAttribute('y', y + 23.5);
           stTxt.setAttribute('text-anchor', 'middle');
-          stTxt.setAttribute('fill', p.owner === 'W' ? '#6b7280' : '#d1d5db');
+          stTxt.setAttribute('fill', p.owner === 'W' ? '#ffffff' : '#22252a');
           stTxt.setAttribute('font-size', '10');
           stTxt.setAttribute('font-weight', '700');
           stTxt.textContent = `×${stack.length}`;
@@ -753,7 +835,7 @@
         }`;
         btn.innerHTML = `
           <span class="flex items-center gap-1.5">
-            <span class="w-4 h-4 rounded-full text-[9px] font-bold text-white flex items-center justify-center" style="background:${meta.color}">${meta.short}</span>
+            <svg viewBox="-22 -22 44 44" class="w-6 h-6 shrink-0" aria-hidden="true">${bugDesign(type, meta.color, '#22252a')}</svg>
             <span class="bug-name font-medium truncate">${meta.name}</span>
           </span>
           <span class="font-mono text-[10px] text-[#6b7280]">×${count}</span>
@@ -1008,6 +1090,12 @@
     });
     document.getElementById('btn-zoom-fit').addEventListener('click', fitBoard);
     window.addEventListener('resize', updateTransform);
+
+    // Bug designs next to the expansion names in the lobby
+    document.querySelectorAll('[data-bug-icon]').forEach((el) => {
+      const meta = BUG_META[el.dataset.bugIcon];
+      if (meta) el.innerHTML = `<svg viewBox="-22 -22 44 44" class="w-6 h-6" aria-hidden="true">${bugDesign(el.dataset.bugIcon, meta.color, '#22252a')}</svg>`;
+    });
 
     // Auto-fill room code from URL query
     const params = new URLSearchParams(location.search);
