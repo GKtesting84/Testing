@@ -113,6 +113,15 @@
 
       <div id="lobby-status" class="text-center text-xs text-[#6b7280] min-h-[16px]"></div>
 
+      <!-- Saved game (resumes automatically on reopen) -->
+      <div id="saved-game-wrap" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
+        <div id="saved-game-text" class="text-xs text-amber-900 text-center"></div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-resume-saved" class="py-2 rounded-lg bg-[#f59e0b] hover:bg-[#d97706] text-white font-medium text-sm transition">Resume game</button>
+          <button id="btn-forget-saved" class="py-2 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 font-medium text-sm transition">Forget it</button>
+        </div>
+      </div>
+
       <!-- Install as app -->
       <div id="install-wrap" class="space-y-2">
         <button id="btn-install" class="w-full py-2.5 rounded-xl border-2 border-[#22252a] bg-white hover:bg-[#f3f1ec] text-[#1f2328] font-medium text-sm transition flex items-center justify-center gap-2">
@@ -698,9 +707,91 @@
     // =========================================================================
     function syncAndRender() {
       render();
+      saveSession();
       if (mode === 'online' && firebaseReady && roomCode) {
         db.collection('hive_rooms').doc(roomCode).set({ state, updatedAt: Date.now() }, { merge: true }).catch(console.error);
       }
+    }
+
+    // Saved game: an online game's state lives in Firestore, but the
+    // phone also remembers which room it was in and which side it was
+    // playing, so closing the app for the evening and reopening it
+    // drops you straight back into the same game on the same side.
+    // Local pass-and-play games are saved on the device itself.
+    const SAVED_GAME_KEY = 'hive-saved-game-v1';
+    function saveSession() {
+      try {
+        localStorage.setItem(SAVED_GAME_KEY, JSON.stringify({
+          mode,
+          roomCode: mode === 'online' ? roomCode : null,
+          myRole: mode === 'online' ? myRole : null,
+          state: mode === 'local' ? state : null,
+          savedAt: Date.now()
+        }));
+      } catch (_) {}
+      refreshSavedGameUI();
+    }
+    function loadSavedSession() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SAVED_GAME_KEY) || 'null');
+        if (!saved || typeof saved !== 'object') return null;
+        if (saved.mode === 'online' && saved.roomCode && (saved.myRole === 'W' || saved.myRole === 'B')) return saved;
+        if (saved.mode === 'local' && saved.state && saved.state.board && saved.state.hands) return saved;
+        return null;
+      } catch (_) { return null; }
+    }
+    function clearSavedSession() {
+      try { localStorage.removeItem(SAVED_GAME_KEY); } catch (_) {}
+      refreshSavedGameUI();
+    }
+    function refreshSavedGameUI() {
+      const wrap = document.getElementById('saved-game-wrap');
+      const text = document.getElementById('saved-game-text');
+      if (!wrap || !text) return;
+      const saved = loadSavedSession();
+      const worthResuming = saved && (saved.mode === 'online'
+        || (saved.state.history && saved.state.history.length > 0));
+      if (!worthResuming) { wrap.classList.add('hidden'); return; }
+      text.textContent = saved.mode === 'online'
+        ? `Saved game: room ${saved.roomCode}, you are ${saved.myRole === 'W' ? 'White' : 'Black'}. It resumes automatically when you reopen the app.`
+        : 'Saved local game on this device. It resumes automatically when you reopen the app.';
+      wrap.classList.remove('hidden');
+    }
+    async function restoreSavedGame(force = false) {
+      const saved = loadSavedSession();
+      if (!saved) return false;
+      const urlRoom = new URLSearchParams(location.search).get('room');
+      // Opening a friend's invite link for a different room wins over
+      // auto-resuming the old game.
+      if (!force && urlRoom && !(saved.mode === 'online' && urlRoom.toUpperCase() === saved.roomCode)) return false;
+      if (saved.mode === 'online') {
+        if (!firebaseReady) return false;
+        try {
+          const snap = await db.collection('hive_rooms').doc(saved.roomCode).get();
+          if (!snap.exists || !snap.data().state) { clearSavedSession(); return false; }
+          roomCode = saved.roomCode;
+          myRole = saved.myRole;
+          mode = 'online';
+          state = snap.data().state;
+          subscribeRoom(roomCode);
+          showRoomUI();
+          fitBoard();
+          return true;
+        } catch (e) {
+          console.warn('Could not resume saved online game:', e);
+          return false;
+        }
+      }
+      if (saved.state.history && saved.state.history.length > 0) {
+        mode = 'local'; myRole = null; roomCode = null;
+        state = saved.state;
+        document.getElementById('room-pill').classList.add('hidden');
+        document.getElementById('lobby').classList.add('hidden');
+        render();
+        fitBoard();
+        return true;
+      }
+      return false;
     }
 
     function canInteract() {
@@ -941,6 +1032,7 @@
       state = createInitialState(getSelectedExps());
       document.getElementById('room-pill').classList.add('hidden');
       document.getElementById('lobby').classList.add('hidden');
+      saveSession();
       render();
     });
 
@@ -953,6 +1045,7 @@
       mode = 'online'; myRole = 'W';
       stEl.textContent = `Creating room ${roomCode}…`;
       await db.collection('hive_rooms').doc(roomCode).set({ state, createdAt: Date.now() });
+      saveSession();
       subscribeRoom(roomCode);
       showRoomUI();
     });
@@ -964,8 +1057,13 @@
       if (code.length < 4) { stEl.textContent = 'Enter a valid 5-character room code.'; return; }
       const snap = await db.collection('hive_rooms').doc(code).get();
       if (!snap.exists) { stEl.textContent = 'Room not found.'; return; }
-      roomCode = code; mode = 'online'; myRole = 'B';
+      // Rejoining your own saved room keeps your original side, so the
+      // player who created the room can come back as White.
+      const saved = loadSavedSession();
+      roomCode = code; mode = 'online';
+      myRole = (saved && saved.mode === 'online' && saved.roomCode === code) ? saved.myRole : 'B';
       state = snap.data().state;
+      saveSession();
       subscribeRoom(roomCode);
       showRoomUI();
     });
@@ -992,7 +1090,18 @@
       alert(`Invite link copied:\n${url}\nRoom code: ${roomCode}`);
     });
 
-    document.getElementById('btn-menu').addEventListener('click', () => document.getElementById('lobby').classList.remove('hidden'));
+    document.getElementById('btn-menu').addEventListener('click', () => {
+      refreshSavedGameUI();
+      document.getElementById('lobby').classList.remove('hidden');
+    });
+    document.getElementById('btn-resume-saved').addEventListener('click', async () => {
+      const ok = await restoreSavedGame(true);
+      if (!ok) document.getElementById('lobby-status').textContent = 'Saved game could not be resumed (it may no longer exist).';
+    });
+    document.getElementById('btn-forget-saved').addEventListener('click', () => {
+      clearSavedSession();
+      document.getElementById('lobby-status').textContent = 'Saved game forgotten on this device. The online room itself still exists if your friend has the code.';
+    });
     document.getElementById('btn-pass').addEventListener('click', () => advanceTurn(state, `${state.turn}: Pass`));
     document.getElementById('btn-reset-view').addEventListener('click', fitBoard);
     document.getElementById('btn-history-toggle').addEventListener('click', () => document.getElementById('history-drawer').classList.toggle('hidden'));
@@ -1101,6 +1210,10 @@
     const params = new URLSearchParams(location.search);
     if (params.get('room')) document.getElementById('join-code').value = params.get('room').toUpperCase();
     render();
+    refreshSavedGameUI();
+    // Pick up where you left off: if this device was in a game when
+    // the app was closed, go straight back into it.
+    restoreSavedGame();
   </script>
   <script>
     // Register the service worker so Hive can be installed as an app.
