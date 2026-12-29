@@ -13,6 +13,16 @@
   <meta name="apple-mobile-web-app-title" content="Hive" />
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
+  <script>
+    // Capture Chrome's install prompt as early as possible so the
+    // lobby "Install app" button can trigger it on demand.
+    window.__hiveInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      window.__hiveInstallPrompt = e;
+      window.dispatchEvent(new Event('hive-install-available'));
+    });
+  </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Firebase Compat SDKs for easy single-file Firestore sync -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -92,6 +102,19 @@
       </div>
 
       <div id="lobby-status" class="text-center text-xs text-[#6b7280] min-h-[16px]"></div>
+
+      <!-- Install as app -->
+      <div id="install-wrap" class="space-y-2">
+        <button id="btn-install" class="w-full py-2.5 rounded-xl border-2 border-[#22252a] bg-white hover:bg-[#f3f1ec] text-[#1f2328] font-medium text-sm transition flex items-center justify-center gap-2">
+          <svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12" />
+            <path d="m7 11 5 5 5-5" />
+            <path d="M4 21h16" />
+          </svg>
+          Install app
+        </button>
+        <div id="install-hint" class="hidden text-center text-[11px] leading-relaxed text-[#6b7280]"></div>
+      </div>
     </div>
   </div>
 
@@ -857,6 +880,55 @@
         navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker registration failed:', e));
       });
     }
+
+    // "Install app" button: uses Chrome's install prompt when available,
+    // with plain instructions as a fallback (e.g. iOS Safari, which has
+    // no install prompt). Hidden when already running as the installed app.
+    (function () {
+      const wrap = document.getElementById('install-wrap');
+      const btn = document.getElementById('btn-install');
+      const hint = document.getElementById('install-hint');
+      if (!wrap || !btn || !hint) return;
+
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+        || window.navigator.standalone === true;
+      if (isStandalone) { wrap.classList.add('hidden'); return; }
+
+      const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent)
+        || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+      function showHint(text) {
+        hint.textContent = text;
+        hint.classList.remove('hidden');
+      }
+
+      if (window.__hiveInstallPrompt) showHint('Tap to install Hive on this device.');
+      window.addEventListener('hive-install-available', () => {
+        showHint('Tap to install Hive on this device.');
+      });
+      window.addEventListener('appinstalled', () => {
+        window.__hiveInstallPrompt = null;
+        wrap.classList.add('hidden');
+      });
+
+      btn.addEventListener('click', async () => {
+        const promptEvent = window.__hiveInstallPrompt;
+        if (promptEvent) {
+          promptEvent.prompt();
+          const choice = await promptEvent.userChoice.catch(() => null);
+          window.__hiveInstallPrompt = null;
+          if (choice && choice.outcome === 'accepted') {
+            wrap.classList.add('hidden');
+          } else {
+            showHint('Install dismissed. You can install any time from your browser menu: Install app / Add to Home screen.');
+          }
+        } else if (isIOS) {
+          showHint('On iPhone or iPad: tap the Share button, then “Add to Home Screen”.');
+        } else {
+          showHint('In Chrome: tap the ⋮ menu, then “Install app” (or “Add to Home screen”). If you don’t see it, refresh this page and try again — or Hive may already be installed.');
+        }
+      });
+    })();
   </script>
 </body>
 </html>
