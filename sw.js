@@ -6,7 +6,7 @@
 // the manifest/service-worker files are fetched with cache:'no-store'
 // to make sure a newly deployed version is picked up straight away
 // instead of the phone clinging to the previous release.
-const CACHE = 'hive-v6';
+const CACHE = 'hive-v7';
 const APP_SHELL = [
   './',
   './index.html',

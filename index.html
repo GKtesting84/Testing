@@ -709,7 +709,13 @@
       render();
       saveSession();
       if (mode === 'online' && firebaseReady && roomCode) {
-        db.collection('hive_rooms').doc(roomCode).set({ state, updatedAt: Date.now() }, { merge: true }).catch(console.error);
+        // Replace the whole state field. A merge write would merge the
+        // board map key-by-key, so a moved piece's old hex would never
+        // be deleted in Firestore and the piece would appear in both
+        // places. update() replaces `state` outright.
+        db.collection('hive_rooms').doc(roomCode).update({ state, updatedAt: Date.now() })
+          .catch(() => db.collection('hive_rooms').doc(roomCode).set({ state, updatedAt: Date.now() }))
+          .catch(console.error);
       }
     }
 
