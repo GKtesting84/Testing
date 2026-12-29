@@ -1016,9 +1016,28 @@
   </script>
   <script>
     // Register the service worker so Hive can be installed as an app.
+    // updateViaCache:'none' + an explicit update check on load and
+    // whenever the app comes back to the foreground stop the phone
+    // clinging to a previous release; when a new service worker takes
+    // over, reload once so the new version is what actually runs.
     if ('serviceWorker' in navigator) {
+      const hadController = !!navigator.serviceWorker.controller;
+      let reloadingForUpdate = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !reloadingForUpdate) {
+          reloadingForUpdate = true;
+          window.location.reload();
+        }
+      });
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker registration failed:', e));
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+          .then((reg) => {
+            reg.update().catch(() => {});
+            document.addEventListener('visibilitychange', () => {
+              if (document.visibilityState === 'visible') reg.update().catch(() => {});
+            });
+          })
+          .catch((e) => console.warn('Service worker registration failed:', e));
       });
     }
 

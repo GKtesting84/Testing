@@ -1,7 +1,12 @@
 // Hive service worker: keeps the app shell available and installable,
 // while always preferring the network so game updates and live rooms
 // (which sync through Firestore) are never served stale.
-const CACHE = 'hive-v3';
+//
+// GitHub Pages sends a 10-minute HTTP cache header, so navigations and
+// the manifest/service-worker files are fetched with cache:'no-store'
+// to make sure a newly deployed version is picked up straight away
+// instead of the phone clinging to the previous release.
+const CACHE = 'hive-v4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -15,7 +20,9 @@ const APP_SHELL = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(APP_SHELL))
+      .then((cache) => cache.addAll(
+        APP_SHELL.map((u) => new Request(u, { cache: 'reload' }))
+      ))
       .then(() => self.skipWaiting())
   );
 });
@@ -37,13 +44,19 @@ self.addEventListener('fetch', (event) => {
   // live room sync must always go straight to the network.
   if (url.origin !== self.location.origin) return;
 
-  // Page navigations: network first, cached shell as an offline fallback.
-  if (request.mode === 'navigate') {
+  const isShellFile = /\/(index\.html|manifest\.webmanifest|sw\.js)?$/.test(url.pathname)
+    && !/\.(png|jpg|jpeg|gif|svg|ico)$/.test(url.pathname);
+
+  // Page navigations and shell files: network first, bypassing the
+  // HTTP cache, with the cached shell as an offline fallback.
+  if (request.mode === 'navigate' || isShellFile) {
     event.respondWith(
-      fetch(request)
+      fetch(url.href, { cache: 'no-store', credentials: 'same-origin' })
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('./index.html', copy));
+          if (request.mode === 'navigate' && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put('./index.html', copy));
+          }
           return response;
         })
         .catch(() => caches.match('./index.html'))
@@ -51,7 +64,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin static assets (icons, manifest): cache first, then network.
+  // Same-origin static assets (icons): cache first, then network.
   event.respondWith(
     caches.match(request).then((cached) => cached || fetch(request).then((response) => {
       const copy = response.clone();
