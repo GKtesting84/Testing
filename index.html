@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hive — Online & Local Multiplayer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Firebase Compat SDKs for easy single-file Firestore sync -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; background: #f3f1ec; color: #1f2328; overflow: hidden; user-select: none; }
+    .hex-tile { transition: transform 0.15s ease, filter 0.15s ease; cursor: pointer; }
+    .hex-tile:hover { filter: brightness(1.06); }
+    .board-container { touch-action: none; cursor: grab; }
+    .board-container:active { cursor: grabbing; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #c5bfb4; border-radius: 3px; }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col">
+
+  <!-- LOBBY OVERLAY -->
+  <div id="lobby" class="fixed inset-0 z-50 flex items-center justify-center bg-[#f3f1ec]/95 backdrop-blur-sm p-4">
+    <div class="bg-white border border-[#e0dbd0] rounded-2xl shadow-xl max-w-md w-full p-6 space-y-5">
+      <div class="text-center space-y-1">
+        <div class="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-[#22252a] text-[#f59e0b] mb-1">
+          <svg viewBox="0 0 100 100" class="w-8 h-8 fill-current">
+            <polygon points="50,5 93,28 93,72 50,95 7,72 7,28" fill="none" stroke="currentColor" stroke-width="7"/>
+            <circle cx="50" cy="50" r="14"/>
+          </svg>
+        </div>
+        <h1 class="text-2xl font-bold tracking-tight text-[#1f2328]">Hive</h1>
+        <p class="text-xs text-[#6b7280]">Scandinavian Edition • Base Game + Expansions</p>
+      </div>
+
+      <!-- Expansions -->
+      <div class="bg-[#f8f6f2] rounded-xl p-3.5 space-y-2 border border-[#eae5db]">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-[#6b7280]">Expansions</div>
+        <div class="flex items-center justify-between gap-2 text-sm">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="exp-mosquito" type="checkbox" checked class="rounded accent-[#22252a]" />
+            <span>Mosquito</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="exp-ladybug" type="checkbox" checked class="rounded accent-[#22252a]" />
+            <span>Ladybug</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="exp-pillbug" type="checkbox" checked class="rounded accent-[#22252a]" />
+            <span>Pillbug</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Local Mode -->
+      <button id="btn-local" class="w-full py-2.5 rounded-xl bg-[#22252a] hover:bg-[#32363e] text-white font-medium text-sm transition">
+        Play Local (Pass &amp; Play)
+      </button>
+
+      <div class="relative flex items-center py-1">
+        <div class="flex-grow border-t border-[#e0dbd0]"></div>
+        <span class="flex-shrink mx-3 text-[11px] uppercase tracking-wider text-[#9ca3af]">Online Multiplayer</span>
+        <div class="flex-grow border-t border-[#e0dbd0]"></div>
+      </div>
+
+      <div id="firebase-warning" class="hidden text-[11px] bg-amber-50 text-amber-800 border border-amber-200 rounded-lg p-2.5">
+        Add your <code>firebaseConfig</code> inside this HTML file to enable live internet sync across devices.
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-create-room" class="py-2.5 rounded-xl bg-[#f59e0b] hover:bg-[#d97706] text-white font-medium text-sm transition">
+          Create Room
+        </button>
+        <div class="flex gap-1">
+          <input id="join-code" type="text" maxlength="5" placeholder="CODE"
+            class="w-full px-2.5 py-2 rounded-xl border border-[#d6d0c4] text-center uppercase font-mono text-sm focus:outline-none focus:border-[#22252a]" />
+          <button id="btn-join-room" class="px-3 py-2 rounded-xl bg-[#e5e0d5] hover:bg-[#d6d0c4] text-[#1f2328] font-medium text-sm transition">
+            Join
+          </button>
+        </div>
+      </div>
+
+      <div id="lobby-status" class="text-center text-xs text-[#6b7280] min-h-[16px]"></div>
+    </div>
+  </div>
+
+  <!-- TOP BAR -->
+  <header class="h-14 bg-white border-b border-[#e0dbd0] px-4 flex items-center justify-between shrink-0 z-20">
+    <div class="flex items-center gap-3">
+      <button id="btn-menu" class="text-xs px-2.5 py-1.5 rounded-lg border border-[#e0dbd0] hover:bg-[#f3f1ec]">Lobby</button>
+      <div class="flex items-center gap-2">
+        <span id="turn-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#f3f1ec]">
+          <span id="turn-dot" class="w-2.5 h-2.5 rounded-full bg-white border border-gray-400"></span>
+          <span id="turn-text">White's Turn</span>
+        </span>
+        <span id="turn-counter" class="text-xs text-[#6b7280]">Turn 1</span>
+      </div>
+      <span id="room-pill" class="hidden text-xs font-mono bg-amber-100 text-amber-900 px-2.5 py-1 rounded-full cursor-pointer" title="Click to copy invite link">
+        Room: <strong id="room-code-label"></strong>
+      </span>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <span id="status-msg" class="text-xs font-medium text-[#b45309] hidden sm:inline"></span>
+      <button id="btn-reset-view" class="text-xs px-2.5 py-1.5 rounded-lg border border-[#e0dbd0] hover:bg-[#f3f1ec]">Center</button>
+      <button id="btn-history-toggle" class="text-xs px-2.5 py-1.5 rounded-lg border border-[#e0dbd0] hover:bg-[#f3f1ec]">History</button>
+    </div>
+  </header>
+
+  <!-- MAIN AREA -->
+  <div class="flex-1 flex overflow-hidden relative">
+    <!-- LEFT HAND (WHITE) -->
+    <aside class="w-28 sm:w-32 bg-[#faf9f6] border-r border-[#e0dbd0] p-2 overflow-y-auto shrink-0">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-[#6b7280] text-center mb-2">White</div>
+      <div id="hand-white" class="flex flex-col gap-1.5"></div>
+    </aside>
+
+    <!-- BOARD -->
+    <main id="board-wrap" class="flex-1 relative overflow-hidden board-container bg-[#f3f1ec]">
+      <svg id="board-svg" class="w-full h-full">
+        <g id="board-transform">
+          <g id="layer-highlights"></g>
+          <g id="layer-tiles"></g>
+        </g>
+      </svg>
+
+      <!-- Stack Inspector -->
+      <div id="stack-inspector" class="hidden absolute bottom-3 left-3 bg-white/95 border border-[#e0dbd0] rounded-xl shadow-lg p-2.5 text-xs space-y-1">
+        <div class="font-semibold text-[#6b7280] uppercase text-[10px]">Stack (Top → Bottom)</div>
+        <div id="stack-list" class="flex flex-col gap-1"></div>
+      </div>
+
+      <!-- Pass Button -->
+      <button id="btn-pass" class="hidden absolute bottom-4 right-4 px-4 py-2 rounded-xl bg-[#22252a] text-white text-xs font-semibold shadow-lg hover:bg-[#32363e]">
+        No Moves — Pass Turn
+      </button>
+    </main>
+
+    <!-- RIGHT HAND (BLACK) -->
+    <aside class="w-28 sm:w-32 bg-[#f5f3ee] border-l border-[#e0dbd0] p-2 overflow-y-auto shrink-0">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-[#6b7280] text-center mb-2">Black</div>
+      <div id="hand-black" class="flex flex-col gap-1.5"></div>
+    </aside>
+
+    <!-- HISTORY DRAWER -->
+    <aside id="history-drawer" class="hidden w-60 bg-white border-l border-[#e0dbd0] p-3 overflow-y-auto shrink-0 z-10">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-bold uppercase tracking-wider text-[#6b7280]">Move History</span>
+        <button id="btn-history-close" class="text-xs text-[#6b7280] hover:text-black">✕</button>
+      </div>
+      <ol id="history-list" class="text-xs space-y-1 text-[#374151] list-decimal list-inside"></ol>
+    </aside>
+  </div>
+
+  <script>
+    // =========================================================================
+    // FIREBASE CONFIGURATION (Replace with your own free Firebase project config
+    // to enable live online multiplayer on your hosted Netlify/GitHub Pages URL)
+    // =========================================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyB3_z2ZpT4SzxfIf-wO09mUhjUPbbo82Gc",
+      authDomain: "hive-game-f48b6.firebaseapp.com",
+      projectId: "hive-game-f48b6",
+      storageBucket: "hive-game-f48b6.firebasestorage.app",
+      messagingSenderId: "957126110491",
+      appId: "1:957126110491:web:8d69ad4f5717a905e277be"
+    };
+
+    let db = null;
+    let firebaseReady = false;
+    try {
+      if (firebaseConfig.apiKey && firebaseConfig.projectId) {
+        firebase.initializeApp(firebaseConfig);
+        db = firebase.firestore();
+        firebaseReady = true;
+      }
+    } catch (e) {
+      console.warn("Firebase init skipped:", e);
+    }
+
+    // Audio helper
+    const audioCtx = typeof AudioContext !== 'undefined' ? new AudioContext() : null;
+    function playClick(freq = 420) {
+      if (!audioCtx) return;
+      try {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.06, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.09);
+      } catch (_) {}
+    }
+
+    // Hex math (pointy-top axial coordinates)
+    const HEX_SIZE = 38;
+    const DIRS = [
+      [1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]
+    ];
+    const keyOf = (q, r) => `${q},${r}`;
+    const parseKey = (k) => k.split(',').map(Number);
+    function hexToPixel(q, r) {
+      const x = HEX_SIZE * (Math.sqrt(3) * q + Math.sqrt(3)/2 * r);
+      const y = HEX_SIZE * (3/2 * r);
+      return [x, y];
+    }
+    function hexPoints(cx, cy, s = HEX_SIZE - 2) {
+      const pts = [];
+      for (let i = 0; i < 6; i++) {
+        const angle = (Math.PI / 180) * (60 * i - 30);
+        pts.push(`${cx + s * Math.cos(angle)},${cy + s * Math.sin(angle)}`);
+      }
+      return pts.join(' ');
+    }
+
+    const BUG_META = {
+      Q: { name: 'Queen', short: 'Q', color: '#f59e0b', count: 1 },
+      A: { name: 'Ant', short: 'A', color: '#3b82f6', count: 3 },
+      B: { name: 'Beetle', short: 'B', color: '#8b5cf6', count: 2 },
+      G: { name: 'Grasshopper', short: 'G', color: '#10b981', count: 3 },
+      S: { name: 'Spider', short: 'S', color: '#78716c', count: 2 },
+      M: { name: 'Mosquito', short: 'M', color: '#64748b', count: 1 },
+      L: { name: 'Ladybug', short: 'L', color: '#ef4444', count: 1 },
+      P: { name: 'Pillbug', short: 'P', color: '#06b6d4', count: 1 }
+    };
+
+    function createInitialState(exps = { M: true, L: true, P: true }) {
+      const makeHand = () => {
+        const h = { Q: 1, A: 3, B: 2, G: 3, S: 2 };
+        if (exps.M) h.M = 1;
+        if (exps.L) h.L = 1;
+        if (exps.P) h.P = 1;
+        return h;
+      };
+      return {
+        board: {}, // "q,r" -> [{ id, owner: 'W'|'B', type: 'Q'|... }]
+        hands: { W: makeHand(), B: makeHand() },
+        turn: 'W',
+        turnNumber: { W: 1, B: 1 },
+        queenPlaced: { W: false, B: false },
+        stunnedId: null, // Pillbug freeze tracking
+        history: [],
+        winner: null,
+        exps
+      };
+    }
+
+    let state = createInitialState();
+    let mode = 'local'; // 'local' | 'online'
+    let myRole = null;  // 'W' | 'B' | null
+    let roomCode = null;
+    let unsubRoom = null;
+
+    let selectedHandType = null;
+    let selectedHex = null;
+    let validTargets = []; // [{ q, r, kind: 'place'|'move'|'throw', fromHex? }]
+    let pillbugThrowSource = null;
+
+    // Camera pan/zoom
+    let cam = { x: 0, y: 0, scale: 1 };
+    let isPanning = false;
+    let panStart = { x: 0, y: 0 };
+
+    function updateTransform() {
+      const wrap = document.getElementById('board-wrap');
+      const cx = wrap.clientWidth / 2 + cam.x;
+      const cy = wrap.clientHeight / 2 + cam.y;
+      document.getElementById('board-transform').setAttribute('transform', `translate(${cx},${cy}) scale(${cam.scale})`);
+    }
+
+    // =========================================================================
+    // RULES ENGINE
+    // =========================================================================
+    function getNeighbors(q, r) {
+      return DIRS.map(([dq, dr]) => [q + dq, r + dr]);
+    }
+    function isOccupied(board, q, r) {
+      const s = board[keyOf(q, r)];
+      return s && s.length > 0;
+    }
+    function topPiece(board, q, r) {
+      const s = board[keyOf(q, r)];
+      return s && s.length ? s[s.length - 1] : null;
+    }
+    function isHiveConnected(board, ignoreKey = null, removeTop = false) {
+      const keys = Object.keys(board).filter(k => {
+        const s = board[k];
+        if (!s || s.length === 0) return false;
+        if (k === ignoreKey && removeTop) return s.length > 1;
+        return true;
+      });
+      if (keys.length <= 1) return true;
+      const visited = new Set([keys[0]]);
+      const queue = [keys[0]];
+      while (queue.length) {
+        const cur = queue.shift();
+        const [q, r] = parseKey(cur);
+        for (const [nq, nr] of getNeighbors(q, r)) {
+          const nk = keyOf(nq, nr);
+          if (!visited.has(nk) && keys.includes(nk)) {
+            visited.add(nk);
+            queue.push(nk);
+          }
+        }
+      }
+      return visited.size === keys.length;
+    }
+
+    function canSlide(board, q1, r1, q2, r2, groundLevel = true) {
+      // Find direction index
+      const di = DIRS.findIndex(([dq, dr]) => q1 + dq === q2 && r1 + dr === r2);
+      if (di === -1) return false;
+      const left = DIRS[(di + 5) % 6];
+      const right = DIRS[(di + 1) % 6];
+      const occL = isOccupied(board, q1 + left[0], r1 + left[1]);
+      const occR = isOccupied(board, q1 + right[0], r1 + right[1]);
+      if (groundLevel) {
+        // Freedom to move: cannot squeeze between two occupied neighbors, and must remain in contact
+        if (occL && occR) return false;
+        if (!occL && !occR) return false;
+      }
+      return true;
+    }
+
+    function cloneBoardWithoutTop(board, q, r) {
+      const nb = {};
+      for (const k in board) nb[k] = board[k].slice();
+      const k = keyOf(q, r);
+      nb[k].pop();
+      if (nb[k].length === 0) delete nb[k];
+      return nb;
+    }
+
+    function getPlacementHexes(st, player) {
+      const keys = Object.keys(st.board);
+      if (keys.length === 0) return [{ q: 0, r: 0, kind: 'place' }];
+      if (keys.length === 1) {
+        const [q, r] = parseKey(keys[0]);
+        return getNeighbors(q, r).map(([nq, nr]) => ({ q: nq, r: nr, kind: 'place' }));
+      }
+      const candidates = new Set();
+      for (const k of keys) {
+        const [q, r] = parseKey(k);
+        for (const [nq, nr] of getNeighbors(q, r)) {
+          const nk = keyOf(nq, nr);
+          if (!isOccupied(st.board, nq, nr)) candidates.add(nk);
+        }
+      }
+      const res = [];
+      for (const ck of candidates) {
+        const [q, r] = parseKey(ck);
+        let touchesOwn = false, touchesOpp = false;
+        for (const [nq, nr] of getNeighbors(q, r)) {
+          const tp = topPiece(st.board, nq, nr);
+          if (!tp) continue;
+          if (tp.owner === player) touchesOwn = true;
+          else touchesOpp = true;
+        }
+        if (touchesOwn && !touchesOpp) res.push({ q, r, kind: 'place' });
+      }
+      return res;
+    }
+
+    function getValidMovesForType(st, q, r, typeOverride = null) {
+      const k = keyOf(q, r);
+      const stack = st.board[k];
+      if (!stack || stack.length === 0) return [];
+      const p = stack[stack.length - 1];
+      if (p.id === st.stunnedId) return [];
+      const type = typeOverride || p.type;
+      const isElevated = stack.length > 1;
+      const nb = cloneBoardWithoutTop(st.board, q, r);
+      if (!isHiveConnected(st.board, k, true)) return [];
+
+      const targets = new Map();
+      const addTarget = (tq, tr, kind = 'move') => {
+        if (tq === q && tr === r) return;
+        targets.set(keyOf(tq, tr), { q: tq, r: tr, kind });
+      };
+
+      if (type === 'M' && !isElevated) {
+        // Mosquito copies adjacent top bugs (except Mosquito)
+        const adjTypes = new Set();
+        for (const [nq, nr] of getNeighbors(q, r)) {
+          const tp = topPiece(st.board, nq, nr);
+          if (tp && tp.type !== 'M') adjTypes.add(tp.type);
+        }
+        for (const at of adjTypes) {
+          for (const m of getValidMovesForType(st, q, r, at)) addTarget(m.q, m.r, m.kind);
+        }
+        return Array.from(targets.values());
+      }
+
+      if (type === 'M' && isElevated) {
+        // Mosquito on top acts like a Beetle
+        return getValidMovesForType(st, q, r, 'B');
+      }
+
+      if (type === 'Q') {
+        for (const [nq, nr] of getNeighbors(q, r)) {
+          if (!isOccupied(nb, nq, nr) && canSlide(nb, q, r, nq, nr, true)) addTarget(nq, nr);
+        }
+      } else if (type === 'B') {
+        for (const [nq, nr] of getNeighbors(q, r)) {
+          if (isOccupied(nb, nq, nr)) {
+            addTarget(nq, nr);
+          } else {
+            const adjOccupied = getNeighbors(nq, nr).some(([aq, ar]) => isOccupied(nb, aq, ar));
+            if (adjOccupied && (isElevated || canSlide(nb, q, r, nq, nr, true))) addTarget(nq, nr);
+          }
+        }
+      } else if (type === 'G') {
+        for (const [dq, dr] of DIRS) {
+          let cq = q + dq, cr = r + dr;
+          if (!isOccupied(nb, cq, cr)) continue;
+          while (isOccupied(nb, cq, cr)) { cq += dq; cr += dr; }
+          addTarget(cq, cr);
+        }
+      } else if (type === 'A') {
+        const visited = new Set([k]);
+        const queue = [[q, r]];
+        while (queue.length) {
+          const [cq, cr] = queue.shift();
+          for (const [nq, nr] of getNeighbors(cq, cr)) {
+            const nk = keyOf(nq, nr);
+            if (!visited.has(nk) && !isOccupied(nb, nq, nr) && canSlide(nb, cq, cr, nq, nr, true)) {
+              visited.add(nk);
+              addTarget(nq, nr);
+              queue.push([nq, nr]);
+            }
+          }
+        }
+      } else if (type === 'S') {
+        const dfs = (cq, cr, depth, path) => {
+          if (depth === 3) { addTarget(cq, cr); return; }
+          for (const [nq, nr] of getNeighbors(cq, cr)) {
+            const nk = keyOf(nq, nr);
+            if (!path.has(nk) && !isOccupied(nb, nq, nr) && canSlide(nb, cq, cr, nq, nr, true)) {
+              path.add(nk);
+              dfs(nq, nr, depth + 1, path);
+              path.delete(nk);
+            }
+          }
+        };
+        dfs(q, r, 0, new Set([k]));
+      } else if (type === 'L') {
+        // Climb onto hive -> move on hive -> drop off hive
+        for (const [q1, r1] of getNeighbors(q, r)) {
+          if (!isOccupied(nb, q1, r1)) continue;
+          for (const [q2, r2] of getNeighbors(q1, r1)) {
+            if (!isOccupied(nb, q2, r2) || (q2 === q && r2 === r)) continue;
+            for (const [q3, r3] of getNeighbors(q2, r2)) {
+              if (!isOccupied(nb, q3, r3)) addTarget(q3, r3);
+            }
+          }
+        }
+      } else if (type === 'P') {
+        for (const [nq, nr] of getNeighbors(q, r)) {
+          if (!isOccupied(nb, nq, nr) && canSlide(nb, q, r, nq, nr, true)) addTarget(nq, nr);
+        }
+      }
+      return Array.from(targets.values());
+    }
+
+    function checkWin(st) {
+      let wSurr = false, bSurr = false;
+      for (const k in st.board) {
+        const stack = st.board[k];
+        if (!stack) continue;
+        for (const p of stack) {
+          if (p.type === 'Q') {
+            const [q, r] = parseKey(k);
+            const full = getNeighbors(q, r).every(([nq, nr]) => isOccupied(st.board, nq, nr));
+            if (full) {
+              if (p.owner === 'W') wSurr = true;
+              if (p.owner === 'B') bSurr = true;
+            }
+          }
+        }
+      }
+      if (wSurr && bSurr) return 'DRAW';
+      if (wSurr) return 'B';
+      if (bSurr) return 'W';
+      return null;
+    }
+
+    function playerHasAnyMove(st, player) {
+      const mustPlaceQ = st.turnNumber[player] === 4 && !st.queenPlaced[player];
+      const hasHand = Object.values(st.hands[player]).some(c => c > 0);
+      if (hasHand && getPlacementHexes(st, player).length > 0) return true;
+      if (mustPlaceQ) return false;
+      if (!st.queenPlaced[player]) return false;
+      for (const k in st.board) {
+        const tp = topPiece(st.board, ...parseKey(k));
+        if (tp && tp.owner === player && getValidMovesForType(st, ...parseKey(k)).length > 0) return true;
+      }
+      return false;
+    }
+
+    function advanceTurn(st, note) {
+      st.history.push(note);
+      st.turnNumber[st.turn]++;
+      st.turn = st.turn === 'W' ? 'B' : 'W';
+      st.winner = checkWin(st);
+      selectedHandType = null;
+      selectedHex = null;
+      validTargets = [];
+      playClick(st.winner ? 660 : 420);
+      syncAndRender();
+    }
+
+    // =========================================================================
+    // SYNC & RENDER
+    // =========================================================================
+    function syncAndRender() {
+      render();
+      if (mode === 'online' && firebaseReady && roomCode) {
+        db.collection('hive_rooms').doc(roomCode).set({ state, updatedAt: Date.now() }, { merge: true }).catch(console.error);
+      }
+    }
+
+    function canInteract() {
+      if (state.winner) return false;
+      if (mode === 'local') return true;
+      return myRole === state.turn;
+    }
+
+    function render() {
+      // Header
+      const dot = document.getElementById('turn-dot');
+      const turnText = document.getElementById('turn-text');
+      const statusMsg = document.getElementById('status-msg');
+      if (state.winner) {
+        turnText.textContent = state.winner === 'DRAW' ? 'Draw!' : `${state.winner === 'W' ? 'White' : 'Black'} Wins!`;
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500';
+      } else {
+        turnText.textContent = `${state.turn === 'W' ? 'White' : 'Black'}'s Turn`;
+        dot.className = state.turn === 'W'
+          ? 'w-2.5 h-2.5 rounded-full bg-white border border-gray-400'
+          : 'w-2.5 h-2.5 rounded-full bg-[#22252a]';
+      }
+      document.getElementById('turn-counter').textContent = `Turn ${state.turnNumber[state.turn]}`;
+
+      const mustQ = !state.winner && state.turnNumber[state.turn] === 4 && !state.queenPlaced[state.turn];
+      statusMsg.textContent = mustQ ? 'Must place Queen Bee!' : (mode === 'online' && myRole !== state.turn ? 'Waiting for opponent…' : '');
+
+      // Pass button
+      const showPass = canInteract() && !playerHasAnyMove(state, state.turn);
+      document.getElementById('btn-pass').classList.toggle('hidden', !showPass);
+
+      // Hands
+      renderHand('W', 'hand-white');
+      renderHand('B', 'hand-black');
+
+      // Board
+      const hlLayer = document.getElementById('layer-highlights');
+      const tileLayer = document.getElementById('layer-tiles');
+      hlLayer.innerHTML = '';
+      tileLayer.innerHTML = '';
+
+      // Valid targets
+      for (const t of validTargets) {
+        const [x, y] = hexToPixel(t.q, t.r);
+        const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+        poly.setAttribute('points', hexPoints(x, y, HEX_SIZE - 4));
+        poly.setAttribute('fill', t.kind === 'place' ? 'rgba(245, 158, 11, 0.22)' : 'rgba(16, 185, 129, 0.26)');
+        poly.setAttribute('stroke', t.kind === 'place' ? '#d97706' : '#059669');
+        poly.setAttribute('stroke-width', '2.5');
+        poly.setAttribute('stroke-dasharray', '5,3');
+        poly.style.cursor = 'pointer';
+        poly.addEventListener('click', (e) => { e.stopPropagation(); onTargetClick(t); });
+        hlLayer.appendChild(poly);
+      }
+
+      // Tiles
+      for (const k of Object.keys(state.board)) {
+        const stack = state.board[k];
+        if (!stack || stack.length === 0) continue;
+        const [q, r] = parseKey(k);
+        const [x, y] = hexToPixel(q, r);
+        const p = stack[stack.length - 1];
+        const meta = BUG_META[p.type];
+        const isSelected = selectedHex === k;
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'hex-tile');
+
+        const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+        poly.setAttribute('points', hexPoints(x, y, HEX_SIZE - 2));
+        poly.setAttribute('fill', p.owner === 'W' ? '#fcfbf7' : '#26292e');
+        poly.setAttribute('stroke', isSelected ? '#f59e0b' : (p.owner === 'W' ? '#cfc9bd' : '#111316'));
+        poly.setAttribute('stroke-width', isSelected ? '3.5' : '2');
+        g.appendChild(poly);
+
+        // Bug badge circle
+        const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        c.setAttribute('cx', x); c.setAttribute('cy', y - 2); c.setAttribute('r', 14);
+        c.setAttribute('fill', meta.color);
+        g.appendChild(c);
+
+        const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        txt.setAttribute('x', x); txt.setAttribute('y', y + 3);
+        txt.setAttribute('text-anchor', 'middle');
+        txt.setAttribute('fill', '#ffffff');
+        txt.setAttribute('font-size', '14');
+        txt.setAttribute('font-weight', '700');
+        txt.textContent = meta.short;
+        g.appendChild(txt);
+
+        // Stack height badge
+        if (stack.length > 1) {
+          const stTxt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          stTxt.setAttribute('x', x); stTxt.setAttribute('y', y + 23);
+          stTxt.setAttribute('text-anchor', 'middle');
+          stTxt.setAttribute('fill', p.owner === 'W' ? '#6b7280' : '#d1d5db');
+          stTxt.setAttribute('font-size', '10');
+          stTxt.setAttribute('font-weight', '700');
+          stTxt.textContent = `×${stack.length}`;
+          g.appendChild(stTxt);
+        }
+
+        g.addEventListener('click', (e) => { e.stopPropagation(); onHexClick(k); });
+        tileLayer.appendChild(g);
+      }
+
+      // History
+      const hList = document.getElementById('history-list');
+      hList.innerHTML = '';
+      for (const h of state.history) {
+        const li = document.createElement('li');
+        li.textContent = h;
+        hList.appendChild(li);
+      }
+
+      updateTransform();
+    }
+
+    function renderHand(player, elId) {
+      const container = document.getElementById(elId);
+      container.innerHTML = '';
+      const active = state.turn === player && canInteract();
+      const mustQ = active && state.turnNumber[player] === 4 && !state.queenPlaced[player];
+
+      for (const [type, count] of Object.entries(state.hands[player])) {
+        if (count <= 0) continue;
+        const meta = BUG_META[type];
+        const disabled = !active || (mustQ && type !== 'Q');
+        const isSel = selectedHandType === type && state.turn === player;
+
+        const btn = document.createElement('button');
+        btn.disabled = disabled;
+        btn.className = `flex items-center justify-between px-2 py-1.5 rounded-lg border text-xs transition ${
+          isSel ? 'border-amber-500 bg-amber-50 ring-1 ring-amber-400' :
+          disabled ? 'border-[#e5e0d5] opacity-45 cursor-not-allowed' :
+          'border-[#d6d0c4] bg-white hover:border-[#22252a]'
+        }`;
+        btn.innerHTML = `
+          <span class="flex items-center gap-1.5">
+            <span class="w-4 h-4 rounded-full text-[9px] font-bold text-white flex items-center justify-center" style="background:${meta.color}">${meta.short}</span>
+            <span class="font-medium truncate">${meta.name}</span>
+          </span>
+          <span class="font-mono text-[10px] text-[#6b7280]">×${count}</span>
+        `;
+        btn.addEventListener('click', () => {
+          selectedHex = null;
+          document.getElementById('stack-inspector').classList.add('hidden');
+          if (selectedHandType === type) {
+            selectedHandType = null;
+            validTargets = [];
+          } else {
+            selectedHandType = type;
+            validTargets = getPlacementHexes(state, player);
+          }
+          render();
+        });
+        container.appendChild(btn);
+      }
+    }
+
+    function onHexClick(k) {
+      const stack = state.board[k];
+      if (!stack || stack.length === 0) return;
+
+      // Stack inspector
+      const insp = document.getElementById('stack-inspector');
+      const sl = document.getElementById('stack-list');
+      if (stack.length > 1) {
+        insp.classList.remove('hidden');
+        sl.innerHTML = '';
+        for (let i = stack.length - 1; i >= 0; i--) {
+          const item = stack[i];
+          const div = document.createElement('div');
+          div.textContent = `${item.owner === 'W' ? 'White' : 'Black'} ${BUG_META[item.type].name}`;
+          sl.appendChild(div);
+        }
+      } else {
+        insp.classList.add('hidden');
+      }
+
+      // Check if clicking a valid Beetle/Mosquito climb target
+      const [q, r] = parseKey(k);
+      const climbTarget = validTargets.find(t => t.q === q && t.r === r && t.kind === 'move');
+      if (climbTarget && selectedHex) {
+        onTargetClick(climbTarget);
+        return;
+      }
+
+      if (!canInteract()) return;
+      const top = stack[stack.length - 1];
+      if (top.owner !== state.turn || !state.queenPlaced[state.turn]) return;
+
+      selectedHandType = null;
+      if (selectedHex === k) {
+        selectedHex = null;
+        validTargets = [];
+      } else {
+        selectedHex = k;
+        validTargets = getValidMovesForType(state, q, r);
+      }
+      render();
+    }
+
+    function onTargetClick(t) {
+      if (!canInteract()) return;
+      const tk = keyOf(t.q, t.r);
+      if (t.kind === 'place' && selectedHandType) {
+        if (!state.board[tk]) state.board[tk] = [];
+        const id = `${state.turn}_${selectedHandType}_${Date.now()}`;
+        state.board[tk].push({ id, owner: state.turn, type: selectedHandType });
+        state.hands[state.turn][selectedHandType]--;
+        if (selectedHandType === 'Q') state.queenPlaced[state.turn] = true;
+        state.stunnedId = null;
+        advanceTurn(state, `${state.turn}: Place ${BUG_META[selectedHandType].name} at (${t.q},${t.r})`);
+      } else if (t.kind === 'move' && selectedHex) {
+        const piece = state.board[selectedHex].pop();
+        if (state.board[selectedHex].length === 0) delete state.board[selectedHex];
+        if (!state.board[tk]) state.board[tk] = [];
+        state.board[tk].push(piece);
+        state.stunnedId = null;
+        advanceTurn(state, `${state.turn}: Move ${BUG_META[piece.type].name} → (${t.q},${t.r})`);
+      }
+    }
+
+    // =========================================================================
+    // UI EVENTS & ROOM SYNC
+    // =========================================================================
+    function getSelectedExps() {
+      return {
+        M: document.getElementById('exp-mosquito').checked,
+        L: document.getElementById('exp-ladybug').checked,
+        P: document.getElementById('exp-pillbug').checked
+      };
+    }
+
+    if (!firebaseReady) {
+      document.getElementById('firebase-warning').classList.remove('hidden');
+    }
+
+    document.getElementById('btn-local').addEventListener('click', () => {
+      mode = 'local'; myRole = null; roomCode = null;
+      if (unsubRoom) { unsubRoom(); unsubRoom = null; }
+      state = createInitialState(getSelectedExps());
+      document.getElementById('room-pill').classList.add('hidden');
+      document.getElementById('lobby').classList.add('hidden');
+      render();
+    });
+
+    document.getElementById('btn-create-room').addEventListener('click', async () => {
+      const stEl = document.getElementById('lobby-status');
+      if (!firebaseReady) { stEl.textContent = 'Configure firebaseConfig in the HTML to host online rooms.'; return; }
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      roomCode = Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+      state = createInitialState(getSelectedExps());
+      mode = 'online'; myRole = 'W';
+      stEl.textContent = `Creating room ${roomCode}…`;
+      await db.collection('hive_rooms').doc(roomCode).set({ state, createdAt: Date.now() });
+      subscribeRoom(roomCode);
+      showRoomUI();
+    });
+
+    document.getElementById('btn-join-room').addEventListener('click', async () => {
+      const stEl = document.getElementById('lobby-status');
+      if (!firebaseReady) { stEl.textContent = 'Configure firebaseConfig in the HTML to join online rooms.'; return; }
+      const code = document.getElementById('join-code').value.trim().toUpperCase();
+      if (code.length < 4) { stEl.textContent = 'Enter a valid 5-character room code.'; return; }
+      const snap = await db.collection('hive_rooms').doc(code).get();
+      if (!snap.exists) { stEl.textContent = 'Room not found.'; return; }
+      roomCode = code; mode = 'online'; myRole = 'B';
+      state = snap.data().state;
+      subscribeRoom(roomCode);
+      showRoomUI();
+    });
+
+    function subscribeRoom(code) {
+      if (unsubRoom) unsubRoom();
+      unsubRoom = db.collection('hive_rooms').doc(code).onSnapshot(doc => {
+        if (!doc.exists) return;
+        state = doc.data().state;
+        render();
+      });
+    }
+
+    function showRoomUI() {
+      document.getElementById('room-code-label').textContent = roomCode;
+      document.getElementById('room-pill').classList.remove('hidden');
+      document.getElementById('lobby').classList.add('hidden');
+      render();
+    }
+
+    document.getElementById('room-pill').addEventListener('click', () => {
+      const url = `${location.origin}${location.pathname}?room=${roomCode}`;
+      navigator.clipboard?.writeText(url);
+      alert(`Invite link copied:\n${url}\nRoom code: ${roomCode}`);
+    });
+
+    document.getElementById('btn-menu').addEventListener('click', () => document.getElementById('lobby').classList.remove('hidden'));
+    document.getElementById('btn-pass').addEventListener('click', () => advanceTurn(state, `${state.turn}: Pass`));
+    document.getElementById('btn-reset-view').addEventListener('click', () => { cam = { x: 0, y: 0, scale: 1 }; updateTransform(); });
+    document.getElementById('btn-history-toggle').addEventListener('click', () => document.getElementById('history-drawer').classList.toggle('hidden'));
+    document.getElementById('btn-history-close').addEventListener('click', () => document.getElementById('history-drawer').classList.add('hidden'));
+
+    // Pan & Zoom
+    const boardWrap = document.getElementById('board-wrap');
+    boardWrap.addEventListener('mousedown', (e) => { isPanning = true; panStart = { x: e.clientX - cam.x, y: e.clientY - cam.y }; });
+    window.addEventListener('mousemove', (e) => { if (!isPanning) return; cam.x = e.clientX - panStart.x; cam.y = e.clientY - panStart.y; updateTransform(); });
+    window.addEventListener('mouseup', () => { isPanning = false; });
+    boardWrap.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      cam.scale = Math.min(2.2, Math.max(0.45, cam.scale - e.deltaY * 0.001));
+      updateTransform();
+    }, { passive: false });
+    window.addEventListener('resize', updateTransform);
+
+    // Auto-fill room code from URL query
+    const params = new URLSearchParams(location.search);
+    if (params.get('room')) document.getElementById('join-code').value = params.get('room').toUpperCase();
+    render();
+  </script>
+</body>
+</html>
