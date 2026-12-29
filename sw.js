@@ -1,7 +1,7 @@
 // Hive service worker: keeps the app shell available and installable,
 // while always preferring the network so game updates and live rooms
 // (which sync through Firestore) are never served stale.
-const CACHE = 'hive-v2';
+const CACHE = 'hive-v3';
 const APP_SHELL = [
   './',
   './index.html',

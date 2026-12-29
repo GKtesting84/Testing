@@ -32,17 +32,27 @@
     body { font-family: 'Inter', sans-serif; background: #f3f1ec; color: #1f2328; overflow: hidden; user-select: none; }
     .hex-tile { transition: transform 0.15s ease, filter 0.15s ease; cursor: pointer; }
     .hex-tile:hover { filter: brightness(1.06); }
-    .board-container { touch-action: none; cursor: grab; }
+    .board-container { touch-action: none; cursor: grab; -webkit-tap-highlight-color: transparent; }
     .board-container:active { cursor: grabbing; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-thumb { background: #c5bfb4; border-radius: 3px; }
+    /* Phone layout: hands become slim top/bottom strips so the board
+       gets the full width of the screen instead of a narrow column. */
+    @media (max-width: 767px) {
+      .hand-strip { padding-bottom: max(0.375rem, env(safe-area-inset-bottom)); }
+      .hand-scroll { scrollbar-width: none; }
+      .hand-scroll::-webkit-scrollbar { display: none; }
+      .hand-btn { min-height: 42px; }
+      .bug-name { display: none; }
+      @media (min-width: 480px) { .bug-name { display: inline; } }
+    }
   </style>
 </head>
-<body class="h-screen w-screen flex flex-col">
+<body class="h-screen h-[100dvh] w-screen flex flex-col">
 
   <!-- LOBBY OVERLAY -->
-  <div id="lobby" class="fixed inset-0 z-50 flex items-center justify-center bg-[#f3f1ec]/95 backdrop-blur-sm p-4">
-    <div class="bg-white border border-[#e0dbd0] rounded-2xl shadow-xl max-w-md w-full p-6 space-y-5">
+  <div id="lobby" class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#f3f1ec]/95 backdrop-blur-sm p-3 sm:p-4">
+    <div class="bg-white border border-[#e0dbd0] rounded-2xl shadow-xl max-w-md w-full max-h-full overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5">
       <div class="text-center space-y-1">
         <div class="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-[#22252a] text-[#f59e0b] mb-1">
           <svg viewBox="0 0 100 100" class="w-8 h-8 fill-current">
@@ -119,44 +129,52 @@
   </div>
 
   <!-- TOP BAR -->
-  <header class="h-14 bg-white border-b border-[#e0dbd0] px-4 flex items-center justify-between shrink-0 z-20">
-    <div class="flex items-center gap-3">
-      <button id="btn-menu" class="text-xs px-2.5 py-1.5 rounded-lg border border-[#e0dbd0] hover:bg-[#f3f1ec]">Lobby</button>
-      <div class="flex items-center gap-2">
-        <span id="turn-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#f3f1ec]">
-          <span id="turn-dot" class="w-2.5 h-2.5 rounded-full bg-white border border-gray-400"></span>
+  <header class="min-h-12 sm:h-14 bg-white border-b border-[#e0dbd0] px-2 sm:px-4 py-1.5 sm:py-0 flex items-center justify-between gap-1.5 shrink-0 z-20">
+    <div class="flex items-center gap-1.5 sm:gap-3 min-w-0">
+      <button id="btn-menu" class="text-[11px] sm:text-xs px-2 sm:px-2.5 py-1.5 rounded-lg border border-[#e0dbd0] hover:bg-[#f3f1ec] shrink-0">Lobby</button>
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="turn-badge" class="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-semibold bg-[#f3f1ec] whitespace-nowrap">
+          <span id="turn-dot" class="w-2.5 h-2.5 rounded-full bg-white border border-gray-400 shrink-0"></span>
           <span id="turn-text">White's Turn</span>
         </span>
-        <span id="turn-counter" class="text-xs text-[#6b7280]">Turn 1</span>
+        <span id="turn-counter" class="hidden sm:inline text-xs text-[#6b7280]">Turn 1</span>
       </div>
-      <span id="room-pill" class="hidden text-xs font-mono bg-amber-100 text-amber-900 px-2.5 py-1 rounded-full cursor-pointer" title="Click to copy invite link">
+      <span id="room-pill" class="hidden text-[11px] sm:text-xs font-mono bg-amber-100 text-amber-900 px-2 sm:px-2.5 py-1 rounded-full cursor-pointer whitespace-nowrap" title="Click to copy invite link">
         Room: <strong id="room-code-label"></strong>
       </span>
     </div>
 
-    <div class="flex items-center gap-2">
-      <span id="status-msg" class="text-xs font-medium text-[#b45309] hidden sm:inline"></span>
-      <button id="btn-reset-view" class="text-xs px-2.5 py-1.5 rounded-lg border border-[#e0dbd0] hover:bg-[#f3f1ec]">Center</button>
-      <button id="btn-history-toggle" class="text-xs px-2.5 py-1.5 rounded-lg border border-[#e0dbd0] hover:bg-[#f3f1ec]">History</button>
+    <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <span id="status-msg" class="text-xs font-medium text-[#b45309] hidden lg:inline"></span>
+      <button id="btn-reset-view" class="text-[11px] sm:text-xs px-2 sm:px-2.5 py-1.5 rounded-lg border border-[#e0dbd0] hover:bg-[#f3f1ec]" title="Fit the whole hive on screen">Fit</button>
+      <button id="btn-history-toggle" class="text-[11px] sm:text-xs px-2 sm:px-2.5 py-1.5 rounded-lg border border-[#e0dbd0] hover:bg-[#f3f1ec]">History</button>
     </div>
   </header>
 
-  <!-- MAIN AREA -->
-  <div class="flex-1 flex overflow-hidden relative">
-    <!-- LEFT HAND (WHITE) -->
-    <aside class="w-28 sm:w-32 bg-[#faf9f6] border-r border-[#e0dbd0] p-2 overflow-y-auto shrink-0">
-      <div class="text-[10px] font-bold uppercase tracking-wider text-[#6b7280] text-center mb-2">White</div>
-      <div id="hand-white" class="flex flex-col gap-1.5"></div>
+  <!-- MAIN AREA: on phones the hands are top/bottom strips and the
+       board takes the full width; on larger screens they are side bars. -->
+  <div class="flex-1 flex flex-col md:flex-row overflow-hidden relative min-h-0">
+    <!-- WHITE HAND (bottom strip on phones, left bar on desktop) -->
+    <aside class="hand-strip order-3 md:order-1 w-full md:w-32 bg-[#faf9f6] border-t md:border-t-0 md:border-r border-[#e0dbd0] px-2 py-1.5 md:p-2 shrink-0 flex md:block items-center gap-2 md:overflow-y-auto">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-[#6b7280] md:text-center md:mb-2 shrink-0 w-11 md:w-auto">White</div>
+      <div id="hand-white" class="hand-scroll flex flex-row md:flex-col gap-1.5 overflow-x-auto md:overflow-x-visible flex-1 md:flex-none py-0.5"></div>
     </aside>
 
     <!-- BOARD -->
-    <main id="board-wrap" class="flex-1 relative overflow-hidden board-container bg-[#f3f1ec]">
+    <main id="board-wrap" class="order-2 flex-1 min-h-0 min-w-0 relative overflow-hidden board-container bg-[#f3f1ec]">
       <svg id="board-svg" class="w-full h-full">
         <g id="board-transform">
           <g id="layer-highlights"></g>
           <g id="layer-tiles"></g>
         </g>
       </svg>
+
+      <!-- Zoom controls (pinch/drag also work) -->
+      <div class="absolute top-2 right-2 flex flex-col gap-1.5 z-10">
+        <button id="btn-zoom-in" aria-label="Zoom in" class="w-10 h-10 rounded-xl bg-white/95 border border-[#e0dbd0] shadow text-lg font-semibold leading-none hover:bg-[#f3f1ec]">+</button>
+        <button id="btn-zoom-out" aria-label="Zoom out" class="w-10 h-10 rounded-xl bg-white/95 border border-[#e0dbd0] shadow text-lg font-semibold leading-none hover:bg-[#f3f1ec]">−</button>
+        <button id="btn-zoom-fit" aria-label="Fit whole hive on screen" class="w-10 h-10 rounded-xl bg-white/95 border border-[#e0dbd0] shadow text-base leading-none hover:bg-[#f3f1ec]">⤢</button>
+      </div>
 
       <!-- Stack Inspector -->
       <div id="stack-inspector" class="hidden absolute bottom-3 left-3 bg-white/95 border border-[#e0dbd0] rounded-xl shadow-lg p-2.5 text-xs space-y-1">
@@ -170,14 +188,14 @@
       </button>
     </main>
 
-    <!-- RIGHT HAND (BLACK) -->
-    <aside class="w-28 sm:w-32 bg-[#f5f3ee] border-l border-[#e0dbd0] p-2 overflow-y-auto shrink-0">
-      <div class="text-[10px] font-bold uppercase tracking-wider text-[#6b7280] text-center mb-2">Black</div>
-      <div id="hand-black" class="flex flex-col gap-1.5"></div>
+    <!-- BLACK HAND (top strip on phones, right bar on desktop) -->
+    <aside class="order-1 md:order-3 w-full md:w-32 bg-[#f5f3ee] border-b md:border-b-0 md:border-l border-[#e0dbd0] px-2 py-1.5 md:p-2 shrink-0 flex md:block items-center gap-2 md:overflow-y-auto">
+      <div class="text-[10px] font-bold uppercase tracking-wider text-[#6b7280] md:text-center md:mb-2 shrink-0 w-11 md:w-auto">Black</div>
+      <div id="hand-black" class="hand-scroll flex flex-row md:flex-col gap-1.5 overflow-x-auto md:overflow-x-visible flex-1 md:flex-none py-0.5"></div>
     </aside>
 
     <!-- HISTORY DRAWER -->
-    <aside id="history-drawer" class="hidden w-60 bg-white border-l border-[#e0dbd0] p-3 overflow-y-auto shrink-0 z-10">
+    <aside id="history-drawer" class="hidden order-4 fixed md:static right-0 top-12 sm:top-14 md:top-auto bottom-0 md:bottom-auto w-60 max-w-[85vw] bg-white border-l border-[#e0dbd0] p-3 overflow-y-auto shrink-0 z-30 md:z-10 shadow-xl md:shadow-none">
       <div class="flex items-center justify-between mb-2">
         <span class="text-xs font-bold uppercase tracking-wider text-[#6b7280]">Move History</span>
         <button id="btn-history-close" class="text-xs text-[#6b7280] hover:text-black">✕</button>
@@ -295,14 +313,56 @@
 
     // Camera pan/zoom
     let cam = { x: 0, y: 0, scale: 1 };
-    let isPanning = false;
-    let panStart = { x: 0, y: 0 };
+    const MIN_SCALE = 0.22;
+    const MAX_SCALE = 3;
 
     function updateTransform() {
       const wrap = document.getElementById('board-wrap');
       const cx = wrap.clientWidth / 2 + cam.x;
       const cy = wrap.clientHeight / 2 + cam.y;
       document.getElementById('board-transform').setAttribute('transform', `translate(${cx},${cy}) scale(${cam.scale})`);
+    }
+
+    // Zoom by a factor, keeping the board point under (px, py) — in
+    // board-wrap pixel coordinates — under that same screen point.
+    function zoomAt(px, py, factor) {
+      const wrap = document.getElementById('board-wrap');
+      const cx = wrap.clientWidth / 2;
+      const cy = wrap.clientHeight / 2;
+      const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, cam.scale * factor));
+      const ratio = newScale / cam.scale;
+      cam.x = px - cx - (px - cx - cam.x) * ratio;
+      cam.y = py - cy - (py - cy - cam.y) * ratio;
+      cam.scale = newScale;
+      updateTransform();
+    }
+
+    // Frame the whole hive (plus any highlighted targets) on screen.
+    function fitBoard() {
+      const wrap = document.getElementById('board-wrap');
+      const points = [];
+      for (const k of Object.keys(state.board)) {
+        if (state.board[k] && state.board[k].length) points.push(hexToPixel(...parseKey(k)));
+      }
+      for (const t of validTargets) points.push(hexToPixel(t.q, t.r));
+      if (!points.length) {
+        cam = { x: 0, y: 0, scale: Math.min(1, wrap.clientWidth / 380) || 1 };
+        updateTransform();
+        return;
+      }
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const [x, y] of points) {
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+      }
+      const pad = HEX_SIZE * 1.6;
+      const w = (maxX - minX) + pad * 2;
+      const h = (maxY - minY) + pad * 2;
+      cam.scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE,
+        Math.min(wrap.clientWidth / w, wrap.clientHeight / h, 1.4)));
+      cam.x = -((minX + maxX) / 2) * cam.scale;
+      cam.y = -((minY + maxY) / 2) * cam.scale;
+      updateTransform();
     }
 
     // =========================================================================
@@ -686,7 +746,7 @@
 
         const btn = document.createElement('button');
         btn.disabled = disabled;
-        btn.className = `flex items-center justify-between px-2 py-1.5 rounded-lg border text-xs transition ${
+        btn.className = `hand-btn shrink-0 flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg border text-xs transition ${
           isSel ? 'border-amber-500 bg-amber-50 ring-1 ring-amber-400' :
           disabled ? 'border-[#e5e0d5] opacity-45 cursor-not-allowed' :
           'border-[#d6d0c4] bg-white hover:border-[#22252a]'
@@ -694,7 +754,7 @@
         btn.innerHTML = `
           <span class="flex items-center gap-1.5">
             <span class="w-4 h-4 rounded-full text-[9px] font-bold text-white flex items-center justify-center" style="background:${meta.color}">${meta.short}</span>
-            <span class="font-medium truncate">${meta.name}</span>
+            <span class="bug-name font-medium truncate">${meta.name}</span>
           </span>
           <span class="font-mono text-[10px] text-[#6b7280]">×${count}</span>
         `;
@@ -852,20 +912,101 @@
 
     document.getElementById('btn-menu').addEventListener('click', () => document.getElementById('lobby').classList.remove('hidden'));
     document.getElementById('btn-pass').addEventListener('click', () => advanceTurn(state, `${state.turn}: Pass`));
-    document.getElementById('btn-reset-view').addEventListener('click', () => { cam = { x: 0, y: 0, scale: 1 }; updateTransform(); });
+    document.getElementById('btn-reset-view').addEventListener('click', fitBoard);
     document.getElementById('btn-history-toggle').addEventListener('click', () => document.getElementById('history-drawer').classList.toggle('hidden'));
     document.getElementById('btn-history-close').addEventListener('click', () => document.getElementById('history-drawer').classList.add('hidden'));
 
-    // Pan & Zoom
+    // Pan & Zoom: one finger / mouse drag pans, two fingers pinch to
+    // zoom (anchored between them), mouse wheel zooms at the cursor.
+    // A drag or pinch suppresses the click that follows it, so panning
+    // across pieces never selects or moves one by accident; a plain
+    // tap/click still selects as before.
     const boardWrap = document.getElementById('board-wrap');
-    boardWrap.addEventListener('mousedown', (e) => { isPanning = true; panStart = { x: e.clientX - cam.x, y: e.clientY - cam.y }; });
-    window.addEventListener('mousemove', (e) => { if (!isPanning) return; cam.x = e.clientX - panStart.x; cam.y = e.clientY - panStart.y; updateTransform(); });
-    window.addEventListener('mouseup', () => { isPanning = false; });
+    const activePointers = new Map();
+    let gestureStart = null; // { x, y, camX, camY, dist, scale }
+    let suppressClickUntil = 0;
+
+    function pointerPos(e) {
+      const rect = boardWrap.getBoundingClientRect();
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    }
+    function gestureCentre() {
+      const pts = [...activePointers.values()];
+      return {
+        x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
+        y: pts.reduce((s, p) => s + p.y, 0) / pts.length,
+        dist: pts.length > 1 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0
+      };
+    }
+    function beginGesture() {
+      const c = gestureCentre();
+      gestureStart = { x: c.x, y: c.y, camX: cam.x, camY: cam.y, dist: c.dist, scale: cam.scale };
+    }
+
+    boardWrap.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return; // zoom/pass buttons handle themselves
+      activePointers.set(e.pointerId, pointerPos(e));
+      // No pointer capture yet: capturing would retarget the tap's
+      // click away from the tile under the finger. Capture starts
+      // once a real drag/pinch is under way (see pointermove).
+      beginGesture();
+    });
+    boardWrap.addEventListener('pointermove', (e) => {
+      if (!activePointers.has(e.pointerId) || !gestureStart) return;
+      activePointers.set(e.pointerId, pointerPos(e));
+      const c = gestureCentre();
+      const moved = Math.hypot(c.x - gestureStart.x, c.y - gestureStart.y);
+      if (moved > 6 || activePointers.size >= 2) {
+        try { boardWrap.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+      if (activePointers.size === 1) {
+        if (moved > 4) suppressClickUntil = Date.now() + 350;
+        cam.x = gestureStart.camX + (c.x - gestureStart.x);
+        cam.y = gestureStart.camY + (c.y - gestureStart.y);
+        updateTransform();
+      } else if (activePointers.size >= 2 && gestureStart.dist > 0) {
+        suppressClickUntil = Date.now() + 350;
+        // Reset to the gesture's starting camera, then pan by the
+        // centre's movement and zoom around the current centre.
+        cam.x = gestureStart.camX + (c.x - gestureStart.x);
+        cam.y = gestureStart.camY + (c.y - gestureStart.y);
+        cam.scale = gestureStart.scale;
+        zoomAt(c.x, c.y, c.dist / gestureStart.dist);
+      }
+    });
+    function endPointer(e) {
+      if (!activePointers.has(e.pointerId)) return;
+      const wasPinching = activePointers.size >= 2;
+      activePointers.delete(e.pointerId);
+      if (wasPinching) suppressClickUntil = Date.now() + 350;
+      if (activePointers.size) beginGesture(); // remaining finger keeps panning
+      else gestureStart = null;
+    }
+    boardWrap.addEventListener('pointerup', endPointer);
+    boardWrap.addEventListener('pointercancel', endPointer);
+    boardWrap.addEventListener('click', (e) => {
+      if (Date.now() < suppressClickUntil) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    }, true);
     boardWrap.addEventListener('wheel', (e) => {
       e.preventDefault();
-      cam.scale = Math.min(2.2, Math.max(0.45, cam.scale - e.deltaY * 0.001));
-      updateTransform();
+      const p = pointerPos(e);
+      zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015));
     }, { passive: false });
+    boardWrap.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button')) return;
+      const p = pointerPos(e);
+      zoomAt(p.x, p.y, cam.scale < 1.2 ? 1.6 : 0.55);
+    });
+    document.getElementById('btn-zoom-in').addEventListener('click', () => {
+      zoomAt(boardWrap.clientWidth / 2, boardWrap.clientHeight / 2, 1.35);
+    });
+    document.getElementById('btn-zoom-out').addEventListener('click', () => {
+      zoomAt(boardWrap.clientWidth / 2, boardWrap.clientHeight / 2, 1 / 1.35);
+    });
+    document.getElementById('btn-zoom-fit').addEventListener('click', fitBoard);
     window.addEventListener('resize', updateTransform);
 
     // Auto-fill room code from URL query
