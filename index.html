@@ -98,6 +98,13 @@
         Add your <code>firebaseConfig</code> inside this HTML file to enable live internet sync across devices.
       </div>
 
+      <div class="space-y-1.5">
+        <label for="username" class="block text-[11px] font-semibold uppercase tracking-wider text-[#6b7280]">Your name</label>
+        <input id="username" type="text" maxlength="20" placeholder="e.g. Graeme" autocomplete="nickname"
+          class="w-full px-3 py-2.5 rounded-xl border border-[#d6d0c4] text-sm focus:outline-none focus:border-[#22252a]" />
+        <p class="text-[11px] leading-relaxed text-[#6b7280]">Shown to the other player so you can both see who is in the room. If you create the room, your side (White or Black) is picked at random; if you join, you get the free side.</p>
+      </div>
+
       <div class="grid grid-cols-2 gap-2">
         <button id="btn-create-room" class="py-2.5 rounded-xl bg-[#f59e0b] hover:bg-[#d97706] text-white font-medium text-sm transition">
           Create Room
@@ -160,12 +167,19 @@
     </div>
   </header>
 
+  <!-- Who is in the online room (updates live as the other player joins) -->
+  <div id="players-bar" class="hidden bg-[#faf9f6] border-b border-[#e0dbd0] px-2 sm:px-4 py-1.5 items-center justify-center gap-2 sm:gap-3 text-[11px] sm:text-xs shrink-0 z-10">
+    <span id="player-white" class="truncate max-w-[44%] font-medium"></span>
+    <span class="text-[#9ca3af] shrink-0">vs</span>
+    <span id="player-black" class="truncate max-w-[44%] font-medium"></span>
+  </div>
+
   <!-- MAIN AREA: on phones the hands are top/bottom strips and the
        board takes the full width; on larger screens they are side bars. -->
   <div class="flex-1 flex flex-col md:flex-row overflow-hidden relative min-h-0">
     <!-- WHITE HAND (bottom strip on phones, left bar on desktop) -->
     <aside class="hand-strip order-3 md:order-1 w-full md:w-32 bg-[#faf9f6] border-t md:border-t-0 md:border-r border-[#e0dbd0] px-2 py-1.5 md:p-2 shrink-0 flex md:block items-center gap-2 md:overflow-y-auto">
-      <div class="text-[10px] font-bold uppercase tracking-wider text-[#6b7280] md:text-center md:mb-2 shrink-0 w-11 md:w-auto">White</div>
+      <div id="hand-label-white" class="text-[10px] font-bold uppercase tracking-wider text-[#6b7280] md:text-center md:mb-2 shrink-0 w-14 md:w-auto truncate">White</div>
       <div id="hand-white" class="hand-scroll flex flex-row md:flex-col gap-1.5 overflow-x-auto md:overflow-x-visible flex-1 md:flex-none py-0.5"></div>
     </aside>
 
@@ -199,7 +213,7 @@
 
     <!-- BLACK HAND (top strip on phones, right bar on desktop) -->
     <aside class="order-1 md:order-3 w-full md:w-32 bg-[#f5f3ee] border-b md:border-b-0 md:border-l border-[#e0dbd0] px-2 py-1.5 md:p-2 shrink-0 flex md:block items-center gap-2 md:overflow-y-auto">
-      <div class="text-[10px] font-bold uppercase tracking-wider text-[#6b7280] md:text-center md:mb-2 shrink-0 w-11 md:w-auto">Black</div>
+      <div id="hand-label-black" class="text-[10px] font-bold uppercase tracking-wider text-[#6b7280] md:text-center md:mb-2 shrink-0 w-14 md:w-auto truncate">Black</div>
       <div id="hand-black" class="hand-scroll flex flex-row md:flex-col gap-1.5 overflow-x-auto md:overflow-x-visible flex-1 md:flex-none py-0.5"></div>
     </aside>
 
@@ -400,6 +414,8 @@
     let state = createInitialState();
     let mode = 'local'; // 'local' | 'online'
     let myRole = null;  // 'W' | 'B' | null
+    let myName = null;  // username shown for my side in an online room
+    let players = { W: null, B: null }; // usernames in the online room, by side
     let roomCode = null;
     let unsubRoom = null;
 
@@ -749,6 +765,71 @@
     }
 
     // =========================================================================
+    // PLAYER NAMES
+    // =========================================================================
+    const USERNAME_KEY = 'hive-username-v1';
+    let lastPlayers = { W: null, B: null };
+    let joinedNotice = null; // { name, until } — brief "<name> joined" note
+
+    function cleanName(value) {
+      return String(value || '').trim().replace(/\s+/g, ' ').slice(0, 20);
+    }
+    function normalisePlayers(raw) {
+      return {
+        W: cleanName(raw && raw.W) || null,
+        B: cleanName(raw && raw.B) || null
+      };
+    }
+    function sideName(side) { return side === 'W' ? 'White' : 'Black'; }
+    function storedUsername() {
+      try { return cleanName(localStorage.getItem(USERNAME_KEY)); } catch (_) { return ''; }
+    }
+    // Read (and remember) the lobby username. Online rooms need one so
+    // both players can see who is in the room.
+    function requireUsername() {
+      const input = document.getElementById('username');
+      const name = cleanName(input.value);
+      if (!name) {
+        document.getElementById('lobby-status').textContent = 'Enter your name first, so the other player can see who is in the room.';
+        input.focus();
+        return null;
+      }
+      input.value = name;
+      try { localStorage.setItem(USERNAME_KEY, name); } catch (_) {}
+      return name;
+    }
+    function renderPlayers() {
+      const bar = document.getElementById('players-bar');
+      if (!bar) return;
+      const online = mode === 'online';
+      bar.classList.toggle('hidden', !online);
+      bar.classList.toggle('flex', online);
+      for (const side of ['W', 'B']) {
+        const name = players[side];
+        const label = document.getElementById(side === 'W' ? 'player-white' : 'player-black');
+        const handLabel = document.getElementById(side === 'W' ? 'hand-label-white' : 'hand-label-black');
+        const dot = side === 'W' ? '○' : '●';
+        const who = name || (online && side === myRole ? 'You' : 'Waiting for opponent…');
+        const you = online && side === myRole && name ? ' (you)' : '';
+        label.textContent = online ? `${dot} ${sideName(side)} — ${who}${you}` : '';
+        label.title = label.textContent;
+        label.classList.toggle('text-[#9ca3af]', online && !name && side !== myRole);
+        handLabel.textContent = online && name ? name : sideName(side);
+        handLabel.title = online ? `${sideName(side)}: ${who}${you}` : sideName(side);
+      }
+      // Notice the moment the other player arrives in the room.
+      if (online && myRole) {
+        const other = myRole === 'W' ? 'B' : 'W';
+        if (!lastPlayers[other] && players[other]) {
+          joinedNotice = { name: players[other], until: Date.now() + 5000 };
+          playClick(660);
+          setTimeout(render, 5100);
+        }
+      }
+      lastPlayers = { ...players };
+    }
+
+    // =========================================================================
     // SYNC & RENDER
     // =========================================================================
     function syncAndRender() {
@@ -760,7 +841,7 @@
         // be deleted in Firestore and the piece would appear in both
         // places. update() replaces `state` outright.
         db.collection('hive_rooms').doc(roomCode).update({ state, updatedAt: Date.now() })
-          .catch(() => db.collection('hive_rooms').doc(roomCode).set({ state, updatedAt: Date.now() }))
+          .catch(() => db.collection('hive_rooms').doc(roomCode).set({ state, players, updatedAt: Date.now() }))
           .catch(console.error);
       }
     }
@@ -777,6 +858,8 @@
           mode,
           roomCode: mode === 'online' ? roomCode : null,
           myRole: mode === 'online' ? myRole : null,
+          myName: mode === 'online' ? myName : null,
+          players: mode === 'online' ? players : null,
           state: mode === 'local' ? state : null,
           savedAt: Date.now()
         }));
@@ -804,9 +887,14 @@
       const worthResuming = saved && (saved.mode === 'online'
         || (saved.state.history && saved.state.history.length > 0));
       if (!worthResuming) { wrap.classList.add('hidden'); return; }
-      text.textContent = saved.mode === 'online'
-        ? `Saved game: room ${saved.roomCode}, you are ${saved.myRole === 'W' ? 'White' : 'Black'}. It resumes automatically when you reopen the app.`
-        : 'Saved local game on this device. It resumes automatically when you reopen the app.';
+      if (saved.mode === 'online') {
+        const savedPlayers = normalisePlayers(saved.players);
+        const me = cleanName(saved.myName) || savedPlayers[saved.myRole];
+        const opponent = savedPlayers[saved.myRole === 'W' ? 'B' : 'W'];
+        text.textContent = `Saved game: room ${saved.roomCode}, you are ${me ? `${me} (${sideName(saved.myRole)})` : sideName(saved.myRole)}${opponent ? ` vs ${opponent}` : ', waiting for an opponent'}. It resumes automatically when you reopen the app.`;
+      } else {
+        text.textContent = 'Saved local game on this device. It resumes automatically when you reopen the app.';
+      }
       wrap.classList.remove('hidden');
     }
     async function restoreSavedGame(force = false) {
@@ -825,6 +913,17 @@
           myRole = saved.myRole;
           mode = 'online';
           state = snap.data().state;
+          players = normalisePlayers(snap.data().players);
+          myName = players[myRole] || cleanName(saved.myName) || storedUsername() || null;
+          if (myName && players[myRole] !== myName) {
+            // Older room with no name recorded for my side: claim it
+            // with the name this device already knows.
+            players[myRole] = myName;
+            db.collection('hive_rooms').doc(roomCode)
+              .update({ players, updatedAt: Date.now() }).catch(console.error);
+          }
+          lastPlayers = { ...players };
+          saveSession();
           subscribeRoom(roomCode);
           showRoomUI();
           fitBoard();
@@ -835,7 +934,8 @@
         }
       }
       if (saved.state.history && saved.state.history.length > 0) {
-        mode = 'local'; myRole = null; roomCode = null;
+        mode = 'local'; myRole = null; myName = null; roomCode = null;
+        players = { W: null, B: null }; lastPlayers = { ...players };
         state = saved.state;
         document.getElementById('room-pill').classList.add('hidden');
         document.getElementById('lobby').classList.add('hidden');
@@ -853,15 +953,17 @@
     }
 
     function render() {
+      renderPlayers();
       // Header
       const dot = document.getElementById('turn-dot');
       const turnText = document.getElementById('turn-text');
       const statusMsg = document.getElementById('status-msg');
+      const nameFor = (side) => (mode === 'online' && players[side]) || sideName(side);
       if (state.winner) {
-        turnText.textContent = state.winner === 'DRAW' ? 'Draw!' : `${state.winner === 'W' ? 'White' : 'Black'} Wins!`;
+        turnText.textContent = state.winner === 'DRAW' ? 'Draw!' : `${nameFor(state.winner)} Wins!`;
         dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500';
       } else {
-        turnText.textContent = `${state.turn === 'W' ? 'White' : 'Black'}'s Turn`;
+        turnText.textContent = `${nameFor(state.turn)}'s Turn`;
         dot.className = state.turn === 'W'
           ? 'w-2.5 h-2.5 rounded-full bg-white border border-gray-400'
           : 'w-2.5 h-2.5 rounded-full bg-[#22252a]';
@@ -870,8 +972,11 @@
 
       const mustQ = !state.winner && state.turnNumber[state.turn] === 4 && !state.queenPlaced[state.turn];
       const selTop = selectedHex ? topPiece(state.board, ...parseKey(selectedHex)) : null;
-      statusMsg.textContent = mustQ ? 'Must place Queen Bee!'
-        : (mode === 'online' && myRole !== state.turn) ? 'Waiting for opponent…'
+      const opponentSide = myRole === 'W' ? 'B' : 'W';
+      statusMsg.textContent = (joinedNotice && Date.now() < joinedNotice.until) ? `${joinedNotice.name} joined the room`
+        : mustQ ? 'Must place Queen Bee!'
+        : (mode === 'online' && myRole && !players[opponentSide]) ? 'Waiting for opponent to join…'
+        : (mode === 'online' && myRole !== state.turn) ? `Waiting for ${nameFor(state.turn)}…`
         : validTargets.some(t => t.kind === 'throw') ? 'Blue hexes: Pillbug can move this piece there'
         : (selTop && selTop.type === 'P' && selTop.owner === state.turn) ? 'Pillbug: tap an adjacent piece to throw it'
         : '';
@@ -1109,8 +1214,14 @@
       document.getElementById('firebase-warning').classList.remove('hidden');
     }
 
+    function setLobbyBusy(busy) {
+      document.getElementById('btn-create-room').disabled = busy;
+      document.getElementById('btn-join-room').disabled = busy;
+    }
+
     document.getElementById('btn-local').addEventListener('click', () => {
-      mode = 'local'; myRole = null; roomCode = null;
+      mode = 'local'; myRole = null; myName = null; roomCode = null;
+      players = { W: null, B: null }; lastPlayers = { ...players };
       if (unsubRoom) { unsubRoom(); unsubRoom = null; }
       state = createInitialState(getSelectedExps());
       document.getElementById('room-pill').classList.add('hidden');
@@ -1122,41 +1233,139 @@
     document.getElementById('btn-create-room').addEventListener('click', async () => {
       const stEl = document.getElementById('lobby-status');
       if (!firebaseReady) { stEl.textContent = 'Configure firebaseConfig in the HTML to host online rooms.'; return; }
+      const name = requireUsername();
+      if (!name) return;
       const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-      roomCode = Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-      state = createInitialState(getSelectedExps());
-      mode = 'online'; myRole = 'W';
-      stEl.textContent = `Creating room ${roomCode}…`;
-      await db.collection('hive_rooms').doc(roomCode).set({ state, createdAt: Date.now() });
-      saveSession();
-      subscribeRoom(roomCode);
-      showRoomUI();
+      // The room creator's side is random, so creating the room does
+      // not always mean playing White and moving first.
+      const role = Math.random() < 0.5 ? 'W' : 'B';
+      const newState = createInitialState(getSelectedExps());
+      const newPlayers = { W: null, B: null };
+      newPlayers[role] = name;
+      setLobbyBusy(true);
+      try {
+        let createdCode = null;
+        for (let attempt = 0; attempt < 5 && !createdCode; attempt++) {
+          const code = Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+          stEl.textContent = `Creating room ${code}…`;
+          const ref = db.collection('hive_rooms').doc(code);
+          // Transaction so an existing room is never overwritten if
+          // the random code happens to collide with one.
+          const created = await db.runTransaction(async (tx) => {
+            const snap = await tx.get(ref);
+            if (snap.exists) return false;
+            tx.set(ref, { state: newState, players: newPlayers, createdAt: Date.now(), updatedAt: Date.now() });
+            return true;
+          });
+          if (created) createdCode = code;
+        }
+        if (!createdCode) throw new Error('Could not find a free room code. Please try again.');
+        roomCode = createdCode;
+        state = newState;
+        mode = 'online'; myRole = role; myName = name;
+        players = newPlayers; lastPlayers = { ...players };
+        joinedNotice = null;
+        stEl.textContent = `Room ${roomCode} created — you are ${name} (${sideName(myRole)}). Waiting for an opponent to join.`;
+        saveSession();
+        subscribeRoom(roomCode);
+        showRoomUI();
+      } catch (e) {
+        console.error(e);
+        stEl.textContent = e.message || 'Could not create the room. Check your connection and try again.';
+      } finally {
+        setLobbyBusy(false);
+      }
     });
 
     document.getElementById('btn-join-room').addEventListener('click', async () => {
       const stEl = document.getElementById('lobby-status');
       if (!firebaseReady) { stEl.textContent = 'Configure firebaseConfig in the HTML to join online rooms.'; return; }
+      const name = requireUsername();
+      if (!name) return;
       const code = document.getElementById('join-code').value.trim().toUpperCase();
       if (code.length < 4) { stEl.textContent = 'Enter a valid 5-character room code.'; return; }
-      const snap = await db.collection('hive_rooms').doc(code).get();
-      if (!snap.exists) { stEl.textContent = 'Room not found.'; return; }
-      // Rejoining your own saved room keeps your original side, so the
-      // player who created the room can come back as White.
+      // Rejoining your own saved room keeps your original side.
       const saved = loadSavedSession();
-      roomCode = code; mode = 'online';
-      myRole = (saved && saved.mode === 'online' && saved.roomCode === code) ? saved.myRole : 'B';
-      state = snap.data().state;
-      saveSession();
-      subscribeRoom(roomCode);
-      showRoomUI();
+      const savedRole = (saved && saved.mode === 'online' && saved.roomCode === code) ? saved.myRole : null;
+      setLobbyBusy(true);
+      stEl.textContent = `Joining room ${code}…`;
+      try {
+        const ref = db.collection('hive_rooms').doc(code);
+        // Claim the free side in a transaction, so two people joining
+        // at the same moment cannot both take the same side, and a
+        // third person cannot overwrite either player.
+        const joined = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists || !snap.data().state) {
+            const err = new Error('Room not found.'); err.hiveMessage = err.message; throw err;
+          }
+          const data = snap.data();
+          const current = normalisePlayers(data.players);
+          let role = savedRole;
+          if (!role) {
+            if (!data.players) {
+              // Room from before player names existed: its creator
+              // was White (unnamed), so the joiner is Black.
+              role = 'B';
+            } else if (!current.W && !current.B) {
+              role = Math.random() < 0.5 ? 'W' : 'B';
+            } else if (!current.W) {
+              role = 'W';
+            } else if (!current.B) {
+              role = 'B';
+            } else if (current.W.toLowerCase() === name.toLowerCase()
+                && current.B.toLowerCase() !== name.toLowerCase()) {
+              role = 'W'; // rejoining a full room under your own name
+            } else if (current.B.toLowerCase() === name.toLowerCase()
+                && current.W.toLowerCase() !== name.toLowerCase()) {
+              role = 'B';
+            } else {
+              const err = new Error(`Room ${code} is full: ${current.W} (White) vs ${current.B} (Black).`);
+              err.hiveMessage = err.message; throw err;
+            }
+          }
+          const updatedPlayers = { ...current };
+          updatedPlayers[role] = name;
+          tx.update(ref, { players: updatedPlayers, updatedAt: Date.now() });
+          return { state: data.state, players: updatedPlayers, role };
+        });
+        roomCode = code; mode = 'online';
+        myRole = joined.role; myName = name;
+        players = joined.players; lastPlayers = { ...players };
+        joinedNotice = null;
+        state = joined.state;
+        const opponent = players[myRole === 'W' ? 'B' : 'W'];
+        stEl.textContent = `Joined room ${code} — you are ${name} (${sideName(myRole)})${opponent ? ` vs ${opponent}` : ', waiting for an opponent'}.`;
+        saveSession();
+        subscribeRoom(roomCode);
+        showRoomUI();
+      } catch (e) {
+        console.error(e);
+        stEl.textContent = e.hiveMessage || 'Could not join the room. Check the code and your connection, then try again.';
+      } finally {
+        setLobbyBusy(false);
+      }
+    });
+
+    // Enter in the name or code box does the obvious thing.
+    document.getElementById('username').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const code = document.getElementById('join-code').value.trim();
+      document.getElementById(code ? 'btn-join-room' : 'btn-create-room').click();
+    });
+    document.getElementById('join-code').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('btn-join-room').click();
     });
 
     function subscribeRoom(code) {
       if (unsubRoom) unsubRoom();
       unsubRoom = db.collection('hive_rooms').doc(code).onSnapshot(doc => {
-        if (!doc.exists) return;
+        if (!doc.exists || !doc.data().state) return;
         state = doc.data().state;
+        if (doc.data().players) players = normalisePlayers(doc.data().players);
+        if (myRole && players[myRole]) myName = players[myRole];
         render();
+        if (mode === 'online' && roomCode === code) saveSession();
       });
     }
 
@@ -1174,6 +1383,8 @@
     });
 
     document.getElementById('btn-menu').addEventListener('click', () => {
+      const input = document.getElementById('username');
+      if (!input.value.trim()) input.value = myName || storedUsername();
       refreshSavedGameUI();
       document.getElementById('lobby').classList.remove('hidden');
     });
@@ -1289,9 +1500,15 @@
       if (meta) el.innerHTML = `<svg viewBox="-22 -22 44 44" class="w-6 h-6" aria-hidden="true">${bugDesign(el.dataset.bugIcon, meta.color, '#22252a')}</svg>`;
     });
 
-    // Auto-fill room code from URL query
+    // Remember the username between visits, and auto-fill the room
+    // code from an invite link.
+    document.getElementById('username').value = storedUsername();
     const params = new URLSearchParams(location.search);
-    if (params.get('room')) document.getElementById('join-code').value = params.get('room').toUpperCase();
+    if (params.get('room')) {
+      document.getElementById('join-code').value = params.get('room').toUpperCase();
+      document.getElementById('lobby-status').textContent = 'Enter your name, then tap Join — you will get the free side.';
+      if (!document.getElementById('username').value) document.getElementById('username').focus();
+    }
     render();
     refreshSavedGameUI();
     // Pick up where you left off: if this device was in a game when
