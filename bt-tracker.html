@@ -16,7 +16,7 @@
   #status{color:var(--muted);line-height:1.45;margin-top:12px;white-space:pre-wrap}
   .steps{color:var(--muted);line-height:1.55;padding-left:22px} .steps b{color:var(--text)} code{background:#0b0e14;padding:2px 6px;border-radius:6px;color:#ffd37a;word-break:break-all}
   .device{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;background:var(--card2);color:var(--text);border:1px solid var(--line);margin:8px 0;padding:13px 14px}
-  .device.selected{outline:3px solid var(--accent)} .device .name{font-size:17px} .device .meta{display:block;color:var(--muted);font-weight:400;font-size:13px;margin-top:3px;word-break:break-all}
+  .device.selected{outline:3px solid var(--accent)} .device.likely{border-color:var(--good);box-shadow:0 0 0 2px rgba(53,208,127,.35)} .badge{display:inline-block;background:var(--good);color:#062b18;border-radius:999px;padding:2px 8px;font-size:12px;margin-left:8px;vertical-align:2px} .device .name{font-size:17px} .device .meta{display:block;color:var(--muted);font-weight:400;font-size:13px;margin-top:3px;word-break:break-all}
   .rssi{font-size:22px;white-space:nowrap} .rssi small{display:block;color:var(--muted);font-size:12px;text-align:right}
   #targetName{font-size:20px;font-weight:800;margin:0 0 4px} #bigRssi{font-size:76px;line-height:1;font-weight:900;letter-spacing:-2px}
   #verdict{font-size:28px;font-weight:900;margin:8px 0} #trend{color:var(--muted);font-size:17px;min-height:24px}
@@ -114,11 +114,12 @@ function renderDevices(){
   $('devices').innerHTML = '';
   for (const d of list){
     const btn = document.createElement('button');
-    btn.className = 'device' + (d.id === targetId ? ' selected' : '');
+    const likely = /^ME[_-]/i.test(d.name) || /meatmeet/i.test(d.name) || (d.meta||'').includes('0x3d98');
+    btn.className = 'device' + (d.id === targetId ? ' selected' : '') + (likely ? ' likely' : '');
     const secs = Math.max(0, Math.round((now - d.last)/1000));
     btn.innerHTML = '<span><span class="name"></span><span class="meta"></span></span>' +
       '<span class="rssi">' + Math.round(d.ema) + ' dBm<small>' + secs + 's ago</small></span>';
-    btn.querySelector('.name').textContent = d.name;
+    btn.querySelector('.name').textContent = d.name + (likely ? '  ⭐ likely Meatmeet' : '');
     btn.querySelector('.meta').textContent = (d.meta ? d.meta + ' · ' : '') + d.id;
     btn.onclick = () => selectTarget(d.id);
     $('devices').appendChild(btn);
