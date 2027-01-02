@@ -102,5 +102,43 @@ function pickMeal(){let i;do{i=Math.floor(Math.random()*meals.length)}while(i===
 function acceptMeal(){if(!current){pickMeal();return}current.ings.forEach(x=>{if(!shopping.some(s=>s[1].toLowerCase()===x.toLowerCase()))shopping.push(['Dinner',x])});renderShop();meal.innerHTML+=`<p><b>✓ Ingredients added to shopping list.</b></p>`}
 function fromIngredients(){let words=ingredients.value.toLowerCase().split(/[^a-z]+/).filter(Boolean);let scored=meals.map(m=>[m.keys.filter(k=>words.includes(k)).length,m]).sort((a,b)=>b[0]-a[0]);if(scored[0][0])showMeal(scored[0][1],`Uses ${scored[0][0]} of your ingredients. Missing bits can go on the list.`);else meal.innerHTML='<h3>No close match yet</h3><p>Try “chicken, peppers, rice” or press the random button.</p>'}
 function buildPlan(){let picks=[...meals].sort(()=>Math.random()-.5).slice(0,7);plan.innerHTML=picks.map((m,i)=>`<div><b>${D[i].slice(0,3)}</b>${m.name}<span class="meta">${m.type}</span></div>`).join('');picks.forEach(m=>m.ings.forEach(x=>{if(!shopping.some(s=>s[1].toLowerCase()===x.toLowerCase()))shopping.push(['Meal plan',x])}));renderShop()}
+
+// Live calendar feed (private Apps Script endpoint, configured per device)
+(function(){
+ const q=new URLSearchParams(location.search);
+ if(q.get('feed')&&q.get('key')){localStorage.setItem('fd-feed',q.get('feed'));localStorage.setItem('fd-key',q.get('key'))}
+ const feed=localStorage.getItem('fd-feed'),key=localStorage.getItem('fd-key');
+ if(!feed||!key)return;
+ async function load(){
+  try{
+   const r=await fetch(feed+'?key='+encodeURIComponent(key));const data=await r.json();
+   if(!data.events)return;
+   const evs=data.events.map(e=>({...e,date:new Date(e.start),endDate:new Date(e.end)}));
+   const hol=evs.filter(e=>e.who==='holiday');
+   const real=evs.filter(e=>e.who!=='holiday');
+   const isHol=d=>hol.some(h=>d>=new Date(h.date.toDateString())&&d<new Date(h.endDate.toDateString()));
+   // Week
+   week.innerHTML='';
+   for(let i=0;i<7;i++){let d=new Date(monday);d.setDate(d.getDate()+i);
+    let dayEvs=real.filter(e=>e.date.toDateString()===d.toDateString()).sort((a,b)=>(b.allDay-a.allDay)||a.date-b.date);
+    let div=document.createElement('div');div.className='day'+(d.toDateString()===now.toDateString()?' today':'')+(isHol(d)?' holiday':'');
+    div.innerHTML=`<h3>${D[i]}${d.toDateString()===now.toDateString()?' · Today':''}</h3><div class="date">${fmt(d)}${isHol(d)?' · <span class=hol-label>Bank holiday</span>':''}</div>`+
+     (dayEvs.length?dayEvs.map(e=>`<div class="event ${e.who}"><span class="time">${e.allDay?'All day':e.date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}</span><b>${e.title}</b>${e.location?`<span class="meta">${e.location}</span>`:''}</div>`).join(''):'<p class="note">Nothing on</p>');
+    week.appendChild(div)}
+   // Next up
+   let fut=real.filter(e=>!e.allDay&&e.date>new Date()).sort((a,b)=>a.date-b.date);
+   if(fut.length){let n=fut[0];document.getElementById('next').innerHTML=`<small>Next event</small><div class="title">${n.title}</div><div class="count">${n.date.toLocaleDateString('en-GB',{weekday:'long'})} ${n.date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})} · ${inWords(n.date)}</div><span class="badge">🔔 reminder to both phones</span>`;
+    document.getElementById('upcoming').innerHTML=fut.slice(1,4).map(e=>`<div class="event ${e.who}"><span class="time">${e.date.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})} ${e.date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}</span><b>${e.title}</b></div>`).join('')}
+   else{document.getElementById('next').innerHTML='<small>Next event</small><div class="title">Nothing coming up</div><div class="count">Calendar is clear</div>';document.getElementById('upcoming').innerHTML=''}
+   // Month
+   monthGrid.innerHTML='';let y=now.getFullYear(),m=now.getMonth();let first=new Date(y,m,1),start=new Date(first);start.setDate(1-((first.getDay()+6)%7));
+   for(let i=0;i<42;i++){let d=new Date(start);d.setDate(start.getDate()+i);
+    let dayEvs=real.filter(e=>e.date.toDateString()===d.toDateString()).slice(0,3);
+    monthGrid.innerHTML+=`<div class="mday ${d.getMonth()!==m?'dim':''} ${d.toDateString()===now.toDateString()?'today':''} ${isHol(d)?'holiday':''}"><b>${d.getDate()}</b>${dayEvs.map(e=>`<div class="mev ${e.who}">${e.allDay?'★':e.date.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})} ${e.title}</div>`).join('')}</div>`}
+   document.querySelector('.sub').innerHTML='<span class="sample">Live calendar</span> · updated '+new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+  }catch(err){console.warn('feed failed',err)}
+ }
+ load();setInterval(load,5*60*1000);
+})();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("family-dashboard-sw.js").catch(()=>{});
 </script></body></html>
