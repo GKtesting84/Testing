@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10131a">
+<title>Bluetooth Hot/Cold Tracker</title>
+<style>
+  :root{--bg:#10131a;--card:#1a1f2b;--card2:#222939;--text:#f4f6fb;--muted:#aab3c5;--accent:#ffb020;--good:#35d07f;--bad:#ff5d5d;--line:#30394d}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);padding:16px 14px 40px}
+  main{max-width:760px;margin:0 auto} h1{font-size:28px;margin:4px 0 6px} .sub{color:var(--muted);line-height:1.45;margin:0 0 16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:14px 0}
+  button{font:inherit;font-weight:700;border:0;border-radius:14px;padding:14px 16px;background:var(--accent);color:#1b1400;cursor:pointer}
+  button.secondary{background:var(--card2);color:var(--text);border:1px solid var(--line)} button:disabled{opacity:.45}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center} .row button{flex:1;min-width:150px}
+  #status{color:var(--muted);line-height:1.45;margin-top:12px;white-space:pre-wrap}
+  .steps{color:var(--muted);line-height:1.55;padding-left:22px} .steps b{color:var(--text)} code{background:#0b0e14;padding:2px 6px;border-radius:6px;color:#ffd37a;word-break:break-all}
+  .device{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;background:var(--card2);color:var(--text);border:1px solid var(--line);margin:8px 0;padding:13px 14px}
+  .device.selected{outline:3px solid var(--accent)} .device .name{font-size:17px} .device .meta{display:block;color:var(--muted);font-weight:400;font-size:13px;margin-top:3px;word-break:break-all}
+  .rssi{font-size:22px;white-space:nowrap} .rssi small{display:block;color:var(--muted);font-size:12px;text-align:right}
+  #targetName{font-size:20px;font-weight:800;margin:0 0 4px} #bigRssi{font-size:76px;line-height:1;font-weight:900;letter-spacing:-2px}
+  #verdict{font-size:28px;font-weight:900;margin:8px 0} #trend{color:var(--muted);font-size:17px;min-height:24px}
+  .meter{height:26px;background:#0b0e14;border-radius:999px;overflow:hidden;border:1px solid var(--line);margin:16px 0 8px}
+  #meterFill{height:100%;width:0%;background:linear-gradient(90deg,#3b82f6,#35d07f,#ffb020,#ff5d5d);transition:width .35s}
+  .scale{display:flex;justify-content:space-between;color:var(--muted);font-size:13px}
+  canvas{width:100%;height:130px;background:#0b0e14;border:1px solid var(--line);border-radius:14px;margin-top:14px}
+  label.toggle{display:flex;gap:10px;align-items:center;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:12px 14px;flex:1;min-width:150px;font-weight:700}
+  input[type=checkbox]{width:22px;height:22px} .hidden{display:none!important} .warn{color:#ffd37a}
+</style>
+</head>
+<body>
+<main>
+  <h1>📡 Bluetooth Hot/Cold Tracker</h1>
+  <p class="sub">Find a lost Bluetooth probe by signal strength (RSSI). Walk slowly: the number should climb from about −90 towards −40 as you get closer.</p>
+
+  <section class="card">
+    <div class="row">
+      <button id="scanBtn">Start scanning</button>
+      <button id="stopBtn" class="secondary" disabled>Stop</button>
+    </div>
+    <div id="status">Before scanning: turn the Meatmeet base OFF so the probe advertises itself, and make sure phone Bluetooth is on.</div>
+  </section>
+
+  <section id="targetCard" class="card hidden">
+    <p id="targetName">No target selected</p>
+    <div id="bigRssi">--</div>
+    <div id="verdict">Pick a device below</div>
+    <div id="trend"></div>
+    <div class="meter"><div id="meterFill"></div></div>
+    <div class="scale"><span>−100 far</span><span>−80</span><span>−60</span><span>−40 very close</span></div>
+    <canvas id="graph" width="700" height="130"></canvas>
+    <div class="row" style="margin-top:14px">
+      <label class="toggle"><input id="beepToggle" type="checkbox" checked> Beeps</label>
+      <label class="toggle"><input id="vibrateToggle" type="checkbox" checked> Vibration</label>
+    </div>
+    <p class="sub" style="margin-top:12px">Tip: turn in a slow circle. The signal dips when your body is between the phone and the probe — the strongest direction is the way to walk. Metal, fridges, ovens and walls weaken the signal.</p>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top:0">Devices heard</h2>
+    <p class="sub">Tap the likely probe to track it. Look for Meatmeet / ME-TEMP names, or an unknown device that strengthens as you move.</p>
+    <div id="devices"><p class="sub">Nothing yet — start a scan.</p></div>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top:0">If scanning will not start</h2>
+    <ol class="steps">
+      <li>Use <b>Chrome on your Android phone</b> (not the Muse app browser).</li>
+      <li>Open <code>chrome://flags/#enable-experimental-web-platform-features</code>, set it to <b>Enabled</b>, and relaunch Chrome.</li>
+      <li>Come back to this page, tap <b>Start scanning</b>, and allow Bluetooth / Nearby devices permission.</li>
+      <li>If the probe never appears, its battery may be flat, or it may still be connected to the base — switch the base fully off and try again.</li>
+    </ol>
+    <div class="row">
+      <button id="pickBtn" class="secondary">Pick one device instead</button>
+      <button id="demoBtn" class="secondary">Try demo mode</button>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const devices = new Map(); // id -> {id,name,rssi,ema,last,meta}
+let targetId = null, scan = null, pickedDevice = null, demoTimer = null, wakeLock = null;
+let history = []; // {t, ema}
+let lastBeep = 0, audioCtx = null;
+
+function setStatus(msg){ $('status').textContent = msg; }
+function clamp(v,a,b){ return Math.max(a, Math.min(b,v)); }
+function pct(rssi){ return clamp((rssi + 100) / 65, 0, 1); } // -100..-35
+
+function verdict(rssi){
+  if (rssi >= -45) return '🔥 Very close — search right here';
+  if (rssi >= -58) return '🌡️ Warm — same area';
+  if (rssi >= -70) return '🙂 Getting warmer';
+  if (rssi >= -82) return '🧊 Cold';
+  return '🥶 Very cold / shielded';
+}
+
+function upsert(id, name, rssi, meta){
+  if (typeof rssi !== 'number' || Number.isNaN(rssi)) return;
+  const now = Date.now();
+  let d = devices.get(id);
+  if (!d){ d = {id, name: name || 'Unknown device', rssi, ema: rssi, last: now, meta: meta || ''}; devices.set(id, d); }
+  d.name = name || d.name; d.rssi = rssi; d.ema = d.ema * 0.65 + rssi * 0.35; d.last = now;
+  if (meta) d.meta = meta;
+  renderDevices();
+  if (id === targetId) updateTarget(d);
+}
+
+function renderDevices(){
+  const now = Date.now();
+  const list = [...devices.values()].filter(d => now - d.last < 30000).sort((a,b)=>b.ema-a.ema);
+  if (!list.length){ $('devices').innerHTML = '<p class="sub">Nothing heard recently.</p>'; return; }
+  $('devices').innerHTML = '';
+  for (const d of list){
+    const btn = document.createElement('button');
+    btn.className = 'device' + (d.id === targetId ? ' selected' : '');
+    const secs = Math.max(0, Math.round((now - d.last)/1000));
+    btn.innerHTML = '<span><span class="name"></span><span class="meta"></span></span>' +
+      '<span class="rssi">' + Math.round(d.ema) + ' dBm<small>' + secs + 's ago</small></span>';
+    btn.querySelector('.name').textContent = d.name;
+    btn.querySelector('.meta').textContent = (d.meta ? d.meta + ' · ' : '') + d.id;
+    btn.onclick = () => selectTarget(d.id);
+    $('devices').appendChild(btn);
+  }
+}
+
+function selectTarget(id){
+  targetId = id; history = [];
+  $('targetCard').classList.remove('hidden');
+  const d = devices.get(id);
+  if (d) updateTarget(d);
+  renderDevices();
+  $('targetCard').scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+function updateTarget(d){
+  $('targetName').textContent = 'Tracking: ' + d.name;
+  $('bigRssi').textContent = Math.round(d.ema);
+  $('verdict').textContent = verdict(d.ema);
+  $('meterFill').style.width = (pct(d.ema)*100).toFixed(1) + '%';
+  const now = Date.now();
+  history.push({t: now, ema: d.ema});
+  history = history.filter(h => now - h.t < 60000);
+  const past = [...history].reverse().find(h => now - h.t >= 5000);
+  if (past){
+    const diff = d.ema - past.ema;
+    $('trend').textContent = diff > 2 ? '↗ Warmer than 5 seconds ago (+' + diff.toFixed(0) + ' dB)'
+      : diff < -2 ? '↘ Colder than 5 seconds ago (' + diff.toFixed(0) + ' dB)'
+      : '→ About the same as 5 seconds ago';
+  } else $('trend').textContent = 'Keep walking slowly…';
+  drawGraph();
+  maybeBeep(d.ema);
+}
+
+function drawGraph(){
+  const c = $('graph'), ctx = c.getContext('2d');
+  ctx.clearRect(0,0,c.width,c.height);
+  ctx.strokeStyle = '#30394d'; ctx.lineWidth = 1;
+  for (const r of [-90,-70,-50]){
+    const y = c.height - pct(r)*c.height;
+    ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(c.width,y); ctx.stroke();
+    ctx.fillStyle = '#aab3c5'; ctx.font = '13px system-ui'; ctx.fillText(r + '', 6, y - 4);
+  }
+  if (history.length < 2) return;
+  const now = Date.now(), span = 60000;
+  ctx.strokeStyle = '#ffb020'; ctx.lineWidth = 3; ctx.beginPath();
+  history.forEach((h,i)=>{
+    const x = c.width - ((now - h.t)/span)*c.width;
+    const y = c.height - pct(h.ema)*c.height;
+    i ? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+  });
+  ctx.stroke();
+}
+
+function maybeBeep(rssi){
+  const interval = 1400 - pct(rssi)*1150; // 1400ms far -> 250ms close
+  const now = Date.now();
+  if (now - lastBeep < interval) return;
+  lastBeep = now;
+  if ($('vibrateToggle').checked && navigator.vibrate) navigator.vibrate(35);
+  if (!$('beepToggle').checked) return;
+  try{
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = 650 + pct(rssi)*900; o.type = 'sine';
+    g.gain.setValueAtTime(0.12, audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.09);
+    o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.1);
+  }catch(e){ /* audio optional */ }
+}
+
+function metaFromEvent(e){
+  const bits = [];
+  if (e.manufacturerData && e.manufacturerData.size) bits.push('mfr ' + [...e.manufacturerData.keys()].map(k=>'0x'+k.toString(16)).join(','));
+  if (e.uuids && e.uuids.length) bits.push(e.uuids.length + ' service(s)');
+  if (typeof e.txPower === 'number') bits.push('tx ' + e.txPower);
+  return bits.join(' · ');
+}
+
+async function keepAwake(){
+  try{ if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); }catch(e){}
+}
+
+async function startScan(){
+  stopDemo();
+  if (!navigator.bluetooth){ setStatus('⚠️ This browser has no Web Bluetooth. Open this page in Chrome on your Android phone.'); return; }
+  if (!navigator.bluetooth.requestLEScan){
+    setStatus('⚠️ Bluetooth scanning is not enabled in this Chrome yet.\nEnable chrome://flags/#enable-experimental-web-platform-features, relaunch Chrome, then try again — or use “Pick one device instead” below.');
+    return;
+  }
+  try{
+    setStatus('Asking Chrome for Bluetooth scan permission…');
+    navigator.bluetooth.addEventListener('advertisementreceived', onAdvert);
+    scan = await navigator.bluetooth.requestLEScan({acceptAllAdvertisements:true, keepRepeatedDevices:true});
+    $('scanBtn').disabled = true; $('stopBtn').disabled = false;
+    setStatus('Scanning… walk slowly and watch the list. Tap the likely probe to track it. Keep this page open and the screen on.');
+    keepAwake();
+  }catch(err){
+    setStatus('⚠️ Scan did not start: ' + (err && err.message ? err.message : err) +
+      '\nCheck Bluetooth is on, the experimental flag is enabled, and permission was allowed.');
+  }
+}
+function onAdvert(e){
+  upsert(e.device.id, e.device.name || e.name, e.rssi, metaFromEvent(e));
+}
+function stopScan(){
+  try{ if (scan) scan.stop(); }catch(e){}
+  scan = null;
+  if (navigator.bluetooth) navigator.bluetooth.removeEventListener('advertisementreceived', onAdvert);
+  $('scanBtn').disabled = false; $('stopBtn').disabled = true;
+  setStatus('Scan stopped.');
+}
+
+async function pickOne(){
+  stopDemo();
+  if (!navigator.bluetooth || !navigator.bluetooth.requestDevice){
+    setStatus('⚠️ This browser cannot pick Bluetooth devices. Use Chrome on Android.'); return;
+  }
+  try{
+    setStatus('Opening the device picker… choose the probe if it appears.');
+    pickedDevice = await navigator.bluetooth.requestDevice({acceptAllDevices:true});
+    if (!pickedDevice.watchAdvertisements){
+      setStatus('⚠️ Picked “' + (pickedDevice.name || 'device') + '”, but watching its signal needs the experimental flag enabled (see below).');
+      return;
+    }
+    pickedDevice.addEventListener('advertisementreceived', e => upsert(e.device.id, e.device.name, e.rssi, metaFromEvent(e)));
+    await pickedDevice.watchAdvertisements();
+    selectTarget(pickedDevice.id);
+    setStatus('Tracking the picked device. Walk slowly and follow the gauge.');
+    keepAwake();
+  }catch(err){
+    setStatus('⚠️ Picker closed or failed: ' + (err && err.message ? err.message : err));
+  }
+}
+
+function startDemo(){
+  stopScan();
+  setStatus('Demo mode: a pretend probe. This only tests the gauge, beeps and graph.');
+  let phase = 0;
+  const tick = () => {
+    phase += 0.08;
+    const rssi = -72 + Math.sin(phase)*24 + (Math.random()*4-2);
+    upsert('demo-probe', 'Demo probe (pretend)', rssi, 'demo');
+    upsert('demo-tv', 'Living-room TV', -64 + Math.random()*3, 'demo');
+    if (!targetId) selectTarget('demo-probe');
+  };
+  tick(); demoTimer = setInterval(tick, 700);
+}
+function stopDemo(){ if (demoTimer){ clearInterval(demoTimer); demoTimer = null; } }
+
+$('scanBtn').onclick = startScan;
+$('stopBtn').onclick = () => { stopScan(); stopDemo(); };
+$('pickBtn').onclick = pickOne;
+$('demoBtn').onclick = startDemo;
+setInterval(renderDevices, 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && scan) keepAwake(); });
+</script>
+</body>
+</html>
