@@ -33,6 +33,7 @@ h1{font-size:clamp(26px,3vw,42px);margin:0}.sub{color:var(--muted);margin-top:3p
  #view-dinner .card{height:100%;overflow-y:auto}.dinnerbig{padding:13px;font-size:19px}.meal{min-height:92px;padding:11px;margin:9px 0}
 }
 .monthgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:7px}.mday{background:var(--panel2);border:1px solid var(--line);border-radius:12px;min-height:92px;padding:8px;font-size:12px}.mday.today{outline:3px solid var(--accent)}.mday.dim{opacity:.38}.mday b{display:block;margin-bottom:5px}.mev{border-left:4px solid;border-radius:6px;padding:3px 5px;margin:3px 0;background:#111827aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.day.holiday{background:repeating-linear-gradient(135deg,#3a2f16 0 14px,#332a15 14px 28px);border-color:#f59e0b}.mday.holiday{background:repeating-linear-gradient(135deg,#3a2f16 0 10px,#332a15 10px 20px)}.hol-label{color:#fcd34d;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em}
 </style></head><body><div class="wrap">
 <header><div><h1 id="todayTitle">Family Dashboard</h1><div class="sub"><span class="sample">v1</span> · designed for an always-on tablet · Google Calendar connects later</div></div>
 <div class="chips"><span class="chip">🌦️ Grantham 7° · showers later</span><span class="chip">🗑️ Bins: tomorrow</span><span class="chip">✈️ Gibraltar: decision pending</span></div></header>
@@ -67,10 +68,11 @@ const fmt=d=>d.toLocaleDateString('en-GB',{day:'numeric',month:'short'});
 document.getElementById('todayTitle').textContent=now.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'});
 // day offset, time, title, person, allDay
 const raw=[[0,'08:30','School run','family'],[0,'09:30','Work focus block','graeme'],[0,'18:00','11+ practice — verbal','daughter'],[1,'','Bin day','family',1],[1,'10:00','Dentist','wife'],[1,'17:30','Swimming lesson','daughter'],[2,'12:15','Lunch with Mum','wife'],[2,'19:00','Parents’ evening prep','family'],[3,'09:00','Car service','graeme'],[3,'16:00','School pickup','graeme'],[4,'','Non-uniform day','daughter',1],[4,'18:30','Takeaway night?','family'],[5,'10:30','Family swim','family'],[5,'15:00','Birthday party','daughter'],[6,'11:00','Meal plan + ASDA order','family'],[6,'17:00','Sunday reset','wife']];
+const holidayRanges=[[3,4,'School holiday (sample)']];const isHoliday=off=>holidayRanges.find(r=>off>=r[0]&&off<=r[1]);
 const events=raw.map(([off,time,title,who,all])=>{let d=new Date(monday);d.setDate(d.getDate()+off);if(time){let[h,m]=time.split(':');d.setHours(+h,+m)}return{off,time,title,who,all:!!all,date:d}});
 const week=document.getElementById('week');
-for(let i=0;i<7;i++){let d=new Date(monday);d.setDate(d.getDate()+i);let div=document.createElement('div');div.className='day'+(d.toDateString()===now.toDateString()?' today':'');
-div.innerHTML=`<h3>${D[i]}${d.toDateString()===now.toDateString()?' · Today':''}</h3><div class="date">${fmt(d)}</div>`+events.filter(e=>e.off===i).sort((a,b)=>(b.all-a.all)||a.time.localeCompare(b.time)).map(e=>`<div class="event ${e.who}"><span class="time">${e.all?'All day':e.time}</span><b class="${e.all?'allday':''}">${e.title}</b><span class="badge">✓ shared</span></div>`).join('');week.appendChild(div)}
+for(let i=0;i<7;i++){let d=new Date(monday);d.setDate(d.getDate()+i);let div=document.createElement('div');div.className='day'+(d.toDateString()===now.toDateString()?' today':'')+(isHoliday(i)?' holiday':'');
+div.innerHTML=`<h3>${D[i]}${d.toDateString()===now.toDateString()?' · Today':''}</h3><div class="date">${fmt(d)}${isHoliday(i)?' · <span class=hol-label>'+isHoliday(i)[2]+'</span>':''}</div>`+events.filter(e=>e.off===i).sort((a,b)=>(b.all-a.all)||a.time.localeCompare(b.time)).map(e=>`<div class="event ${e.who}"><span class="time">${e.all?'All day':e.time}</span><b class="${e.all?'allday':''}">${e.title}</b><span class="badge">✓ shared</span></div>`).join('');week.appendChild(div)}
 let future=events.filter(e=>!e.all&&e.date>now).sort((a,b)=>a.date-b.date);
 if(!future.length)future=events.slice(0,4);
 function inWords(d){let mins=Math.round((d-now)/60000);if(mins<60)return`in ${mins} min`;let h=Math.floor(mins/60),m=mins%60;return`in ${h}h${m?' '+m+'m':''}`}
@@ -83,7 +85,7 @@ document.getElementById('upcoming').innerHTML=future.slice(1,4).map(e=>`<div cla
 let first=new Date(y,m,1),start=new Date(first);start.setDate(1-((first.getDay()+6)%7));
 for(let i=0;i<42;i++){let d=new Date(start);d.setDate(start.getDate()+i);let dow=(d.getDay()+6)%7;
 let evs=events.filter(e=>e.off===dow).slice(0,3);
-monthGrid.innerHTML+=`<div class="mday ${d.getMonth()!==m?'dim':''} ${d.toDateString()===now.toDateString()?'today':''}"><b>${d.getDate()}</b>${evs.map(e=>`<div class="mev ${e.who}">${e.all?'★':e.time} ${e.title}</div>`).join('')}</div>`}})();
+monthGrid.innerHTML+=`<div class="mday ${d.getMonth()!==m?'dim':''} ${d.toDateString()===now.toDateString()?'today':''} ${isHoliday(dow)?'holiday':''}"><b>${d.getDate()}</b>${evs.map(e=>`<div class="mev ${e.who}">${e.all?'★':e.time} ${e.title}</div>`).join('')}</div>`}})();
 let shopping=JSON.parse(localStorage.getItem('fd-shopping')||'null')||[['Fresh','Salmon fillets'],['Fresh','Chicken thighs'],['Fresh','Peppers'],['Fresh','Milk'],['Store cupboard','Pasta'],['Store cupboard','Teriyaki sauce'],['Household','Kitchen roll']];
 let todos=JSON.parse(localStorage.getItem('fd-todos')||'null')||[['Put bins out','Either · tonight'],['Book dentist check-up','Wife · this week'],['11+ practice books ready','Graeme · recurring'],['Check Gibraltar prices','Graeme · Monday']];
 function saveLists(){localStorage.setItem('fd-shopping',JSON.stringify(shopping));localStorage.setItem('fd-todos',JSON.stringify(todos))}
